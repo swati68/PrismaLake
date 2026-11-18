@@ -1,0 +1,21 @@
+# Hosted PostgreSQL demonstration from the local runtime.
+# To use Dataproc compute with Supabase, use dataproc.yaml with the same REMOTE_* values.
+extends: local.yaml
+environment: supabase
+postgres:
+  # null removes the local-only admin role during config loading.
+  bootstrap: null
+  source: &supabase
+    host: ${REMOTE_POSTGRES_HOST}
+    port: ${REMOTE_POSTGRES_PORT:-5432}
+    database: ${REMOTE_POSTGRES_DATABASE}
+    jdbc_url: ${REMOTE_POSTGRES_JDBC_URL}
+    sslmode: ${REMOTE_POSTGRES_SSLMODE:-verify-full}
+    sslrootcert: ${REMOTE_POSTGRES_SSLROOTCERT:-}
+    connect_timeout: 10
+    user: ${REMOTE_POSTGRES_READ_USER}
+    password: ${REMOTE_POSTGRES_READ_PASSWORD}
+  serving:
+    <<: *supabase
+    user: ${REMOTE_POSTGRES_WRITE_USER}
+    password: ${REMOTE_POSTGRES_WRITE_PASSWORD}

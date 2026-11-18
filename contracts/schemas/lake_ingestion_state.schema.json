@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/lake.ingestion_state",
+  "title": "lake.ingestion_state",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "table_name": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "watermark": {
+      "type": "string",
+      "x-spark-type": "TIMESTAMP",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "table_name",
+    "watermark"
+  ],
+  "x-primary-key": [
+    "table_name"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}

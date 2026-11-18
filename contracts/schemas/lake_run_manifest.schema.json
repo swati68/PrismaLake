@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/lake.run_manifest",
+  "title": "lake.run_manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "stage": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "ingest",
+        "features",
+        "match",
+        "publish",
+        "analyze"
+      ]
+    },
+    "started_at": {
+      "type": "string",
+      "x-spark-type": "TIMESTAMP",
+      "format": "date-time"
+    },
+    "finished_at": {
+      "type": "string",
+      "x-spark-type": "TIMESTAMP",
+      "format": "date-time"
+    },
+    "input_snapshot_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-spark-type": "BIGINT",
+      "minimum": 1
+    },
+    "rows_in": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "rows_out": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "num_executors": {
+      "type": "integer",
+      "x-spark-type": "INT",
+      "minimum": 1
+    },
+    "status": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "SUCCEEDED",
+        "FAILED"
+      ]
+    }
+  },
+  "required": [
+    "run_id",
+    "stage",
+    "started_at",
+    "finished_at",
+    "input_snapshot_id",
+    "rows_in",
+    "rows_out",
+    "num_executors",
+    "status"
+  ],
+  "x-primary-key": [
+    "run_id",
+    "stage",
+    "started_at"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "append-only"
+}

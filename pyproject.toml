@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools==75.8.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prismalake"
+version = "0.1.0"
+description = "Shared PostgreSQL and Iceberg foundation for PrismaLake"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "PyYAML==6.0.2",
+  "jsonschema==4.23.0",
+  "psycopg[binary]==3.2.5",
+]
+
+[tool.setuptools]
+packages = ["common"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit", "tests/contracts"]
+addopts = "-ra --strict-markers"
+markers = ["integration: requires the local PostgreSQL and Spark/Iceberg runtime"]

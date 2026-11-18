@@ -1,0 +1,281 @@
+# Contract decisions and ownership status
+
+The approved [PLAN](../docs/PLAN.pages), especially Sections 5 and 7, governs
+required fields and ownership. The [proposal](../docs/Project%20Proposal.docx)
+defines objectives. Swati Singh is Member 1. Neither this document nor an
+implemented schema, helper, fixture or passing test substitutes for an affected
+teammate's agreement on an unspecified shared interface.
+
+The foundation provides a usable development baseline. Member 1's finalized
+defaults are distinguished below from shared interfaces and member-owned choices;
+this is not a team-wide contract freeze.
+
+## Decision authority
+
+| Category | Status and approval responsibility |
+| --- | --- |
+| Explicit PLAN requirements | Required now; owner discretion does not remove required fields, stages or behavior |
+| Member 1 implementation defaults | Finalized below for source/raw/state handling and the current local foundation; no Member 2/3 implementation sign-off needed |
+| Shared interfaces not specified by the PLAN | Current development defaults; everyone whose producer, consumer or tests are affected must agree before freeze |
+| Member 2 implementation choices | Reserved to Member 2; any choice already illustrated or enforced by shared artifacts remains provisional where unspecified by the PLAN |
+| Member 3 implementation choices | Reserved to Member 3; current serving support structures and associated policies remain provisional where unspecified by the PLAN |
+| Dataproc-dependent choices | Unverified remotely; Member 1 coordinates platform verification, Member 2 verifies feature/model execution, and Member 3 verifies serving/analysis dependencies |
+
+Ownership does not permit unilateral breaking changes to a frozen interface.
+After freeze, retain the PLAN's affected-owner agreement rule and update schemas,
+generated SQL, fixtures, tests and consumers together. Before freeze, Member 1 can
+finalize owned source/raw/state defaults without waiting for approval of another
+member's internal algorithms; downstream owners must confirm their consumption
+of the exposed interface, not reapprove Member 1's implementation method.
+
+## Requirements already fixed by the PLAN
+
+- Preserve the PostgreSQL → Iceberg → Spark → PostgreSQL architecture and
+  independent, safely rerunnable stages keyed by `run_id`. Modules exchange
+  tables, not implementation imports. Airflow invokes stage entry points only.
+- Section 5 defines the source, raw lake, ingestion-state, feature, match,
+  run-manifest and serving fields. Feature identifiers are named `id`. Scores
+  use 0–1 and timestamps use UTC. Raw tables retain source fields, add
+  `ingested_at`/`run_id`, and partition by category. Deleted records never match.
+- Feature embeddings are normalized and 384-dimensional. The PLAN specifies
+  initial `all-MiniLM-L6-v2`, distributed `mapInPandas`, and one model load per
+  executor. These requirements do not finalize extraction or matcher parameters.
+- Matching has LSH, keyword and exact strategies behind one interface, top 50
+  per job, configured score weights, and documented uncertainty ranges.
+- Serving retains every match column, publishes LSH only, has the
+  `(job_id, run_id, rank)` index and the required latest-successful-run view.
+  Member 3 uses staging followed by a final swap in one transaction.
+- Every stage appends timing and row counts to `lake.run_manifest`. CI validates
+  contracts and the full fixture pipeline as real stages become available.
+
+The approved ownership and Nov 17–30, 2026 schedule remain unchanged.
+
+## Finalized Member 1 defaults
+
+These are the adopted defaults for Member 1's current foundation and future
+owned ingestion implementation. Finalized design does not mean an ingestion job
+has been implemented: `common/watermarks.py` only validates replay windows.
+
+### Source schemas and raw Iceberg tables
+
+| Concern | Finalized Member 1 default |
+| --- | --- |
+| Source identifiers | Nonempty TEXT `candidate_id` / `job_id`, with PostgreSQL primary keys |
+| Text and categories | TEXT in PostgreSQL, STRING in Spark; preserve raw source text |
+| Experience | Nullable finite, nonnegative DOUBLE PRECISION / DOUBLE |
+| Candidate nullability | `title`, `skills_text`, `experience_years`, `category`, `english_level` nullable; `resume_text` required but may be empty |
+| Job nullability | `required_skills_text`, `experience_required`, `category` nullable; `title` required/nonempty and `description` required but may be empty |
+| English level | Keep a nullable `english_level` column when unavailable, rather than varying schemas by environment |
+| Source change metadata | Required UTC `updated_at` and nonnull BOOLEAN `is_deleted`; explicitly assign timestamps on every insert/update/soft deletion |
+| Raw lake fields | Preserve source types/nullability, add nonnull UTC `ingested_at` and nonempty STRING `run_id` |
+| Raw lake identity and layout | Current state keyed logically by source ID; category-only partitions, Iceberg format v2, history retained in snapshots |
+| Ingestion state | Exactly `table_name` (nonempty STRING logical source name) and `watermark` (nonnull UTC TIMESTAMP); one logical row per source table |
+
+All source JSON fields are present, with explicit nulls where permitted. Required
+source timestamps have no implicit DDL default. They are simulated ingestion
+metadata, not Djinni's original modification times. Source and raw nullability
+choices are finalized by Member 1; downstream missing-feature handling remains
+Member 2's decision. Notify consumers of this source contract before freeze.
+
+PostgreSQL physically enforces its declared keys and checks. Iceberg declares
+types/nullability but does not enforce logical primary keys or cross-table
+references; Member 1 must enforce raw/state uniqueness in the eventual job.
+
+### Watermarks, ingestion state and retries
+
+- Serialize ingestion per source table; concurrent independent watermark writers
+  are unsupported. Capture one source-database upper bound at attempt start,
+  using a **60-second safety lag**, and keep that bound fixed for the attempt.
+- Read the inclusive interval `[watermark - lookback, upper_bound]` using a
+  **300-second lookback**. With no state row, perform an initial read covering
+  all source rows through the upper bound. Replay equal-timestamp boundaries;
+  strict `updated_at > watermark` alone is not the adopted read contract.
+- Merge by source ID, retaining soft-deletion tombstones. Do not overwrite newer
+  source timestamps with older replayed rows. Conflicting payloads for one ID
+  at an equal timestamp must fail, not be resolved arbitrarily.
+- Commit the raw Iceberg table first, then advance that source's watermark.
+  These are separate table commits. Failure between them requires replay through
+  the same idempotent ID merge. Never advance after a failed merge or regress
+  the watermark. Another source table's successful commit is not rolled back
+  by a failure in its peer table; each state row records its own progress.
+- Ingestion retries reuse the logical `run_id` with a distinct attempt start.
+  The eventual ingestion job must prevent duplicate current-state rows. Shared
+  conventions for completed downstream run identity are reviewed separately below.
+
+The lag/lookback values and single-writer method are **Member 1 defaults finalized
+now**, not items waiting for Members 2 or 3 to choose. They remain configuration
+parameters. A future adjustment belongs to Member 1 unless it changes a shared
+contract or a frozen interface.
+
+**Capture limitation:** timestamp-based ingestion requires disciplined source
+updates and bounded transaction/late-commit delay. It cannot detect arbitrarily
+backdated changes, hard deletes or arbitrarily late commits. Member 1 must verify
+those source assumptions and arrange reconciliation/full rescans before claiming
+complete change capture. Finalizing defaults does not prove the bound holds in
+an uninspected source, implement CDC or claim unconditional lossless ingestion.
+
+### Local configuration and shared infrastructure implementation
+
+Member 1 finalizes the current local baseline: PostgreSQL 16 + pgvector;
+Spark `local[2]`; Iceberg HadoopCatalog at `file:///warehouse`; persistent
+PostgreSQL/warehouse/Airflow-log volumes; Airflow LocalExecutor with a separate
+metadata database; an isolated Spark/test Python environment; generated private
+credentials and a read-only source role plus scoped serving writer. Loopback
+ports default to 55432 (PostgreSQL) and 8080 (Airflow) and remain configurable.
+
+[README](../README.md) records the local version pins; image digests, jar
+checksums and `requirements.lock` define that baseline. They are not a verified
+Dataproc version selection: the PLAN's alignment requirement awaits remote checks.
+
+YAML inheritance, environment substitution, explicit 10x/100x overlays, table
+mapping, Spark/JDBC I/O helpers, UTC handling, credential redaction, local fixture
+loading, and read-only preflight tooling are Member 1 implementation choices.
+The scale overlays preserve the PLAN's direct-to-lake synthetic intent; no scale
+generator or business-stage algorithm is implied. Owning `common/` does not give
+Member 1 sole authority over downstream semantic policies encoded in a validator.
+
+## Shared interface decisions requiring agreement
+
+The following are implemented development defaults, **not finalized by Member 1**.
+They remain in current artifacts so each member can develop against one usable
+baseline. Affected owners must confirm or propose coordinated changes before
+freeze. Preserve the baseline until a coordinated change is agreed.
+
+| Current interface default | Agreement required |
+| --- | --- |
+| Feature key `(run_id, id)`; `id` references the corresponding raw source ID | Members 1 and 2; Member 3 where analysis consumes the convention |
+| Match key `(run_id, job_id, candidate_id, matcher)` and unique `(run_id, job_id, matcher, rank)` | Members 2 and 3; Member 1 updates shared schema/test tooling |
+| Top-50 interpreted per matcher; contiguous 1-based ranks; descending score, candidate-ID tie break, no padding | Member 2 proposes ranking behavior; Member 3 confirms consumer interpretation |
+| Feature/score nullability, empty skills, unit-vector tolerance of 1e-6, and score bounds containing final score | Member 2, with Member 3 for publishing/analysis consumers |
+| Table-based access to raw experience/deletion metadata for matching | Members 1 and 2, plus Member 3 for publication freshness |
+| Full table-to-snapshot mapping in saved `inputs.snapshots` run configuration | All affected stage owners |
+| One primary driving snapshot in manifest `input_snapshot_id` | All stage owners; current proposal: candidates for features, candidate_features for match, matches for publish, null for PostgreSQL ingestion |
+| Immutable completed run outputs; safe retries under the same logical run ID | All stage owners; individual stage algorithms remain with their owners |
+| Terminal manifest status/attempt and executor-count conventions | All owners, including benchmark consumers |
+| Publication support ledger and run-success visibility across PostgreSQL/Iceberg | Member 3 leads; Member 2 confirms match/run interface, Member 1 confirms shared logging/config support |
+
+Current JSON schemas describe fields, types, nullability, logical keys,
+partitioning and write modes. Generated SQL mirrors those choices. Types use
+STRING/TEXT, DOUBLE, BIGINT counts/snapshot IDs, INT ranks/executor counts,
+BOOLEAN and UTC TIMESTAMP/TIMESTAMPTZ; skills and embeddings use Spark arrays.
+For downstream tables, the choices beyond explicit PLAN requirements remain
+provisional even though validators and tests currently enforce them.
+
+## Member 2 decisions to confirm or implement
+
+Member 2 owns `stages/features/`, `stages/match/` and B4. The PLAN fixes the initial
+embedding model, dimensions, distributed execution and matcher families, but not:
+
+- Text preprocessing, skill extraction/NLP tooling, deduplication details,
+  confidence and `unmapped_text_ratio` definitions, `text_length` measurement,
+  empty-text behavior, or calibration/interpretation of extraction uncertainty.
+- Model revision/dependencies and executor loading/cache details within the
+  PLAN's once-per-executor `mapInPandas` requirement.
+- Matcher API details and parameters, LSH candidate-generation settings,
+  keyword/exact baseline implementation, or B4 recall/runtime methodology details.
+- Scoring formula and weights (`matching.weights` is currently null), missing
+  component treatment, tie handling, or how score ranges are constructed.
+
+The current shared schema makes feature fields nonnull, permits empty skills and
+nullable component scores, and requires final score/bounds/rank/time. `id` keys,
+per-strategy rank rules and numerical tolerance need the shared review above.
+They do not choose a scoring algorithm. No probabilistic meaning or calibration
+of `score_low`/`score_high` is established by checking their ordering.
+
+The current metadata proposal joins feature `id` to raw `candidate_id`/`job_id`
+through named tables at recorded snapshots, supplying experience and deletion
+metadata without adding fields to Section 5 or importing ingestion code. Member 2
+must confirm the consumption/snapshot strategy with Member 1. Deleted entities
+must remain excluded regardless of which compliant table-based access method
+is agreed.
+
+## Member 3 decisions to confirm or implement
+
+Member 3 owns `stages/publish/`, `analysis/`, report figures/structure and B5 with
+Member 1. The PLAN requires staging, one-transaction final swap, LSH-only serving,
+the specified columns/index, and `latest_matches`. It does not prescribe the
+following current proposals, which remain **provisional under Member 3 review**:
+
+- `prismalake.published_runs` as a successful-publication support ledger, with
+  `run_id`, UTC `published_at`, nullable `input_snapshot_id`, `row_count` and
+  `content_sha256`; append-only local privileges and one immutable success row.
+- Latest-run ordering by `(published_at, run_id)`; a successful empty run making
+  the view empty; retention of earlier successful runs.
+- Canonical JSON SHA-256 digests, same-content retry no-ops and rejection of
+  changed content under an existing successful run ID.
+- Publication serialization/locking, the exact staging/final swap mechanism,
+  validation sequence, and repair after a PostgreSQL commit but failed Iceberg
+  manifest append. The view must remain valid through the chosen compliant swap.
+- Rechecking deletions at publication, invalidating/recomputing a changed run,
+  refresh intervals and post-publication deletion visibility. These require
+  coordination with Members 1 and 2; the PLAN's deleted-record exclusion cannot
+  be weakened, but its precise snapshot/freshness boundary is not specified.
+
+The current support table and view are implemented **shared serving DDL**, not
+an implemented publisher or evidence that Member 3 approved this design. Member 3
+may propose a compliant alternative through shared schema/test agreement. Do not
+remove the required latest view, matcher or uncertainty fields. Do not claim
+exactly-once execution or a distributed PostgreSQL/Iceberg transaction.
+
+Member 3 also chooses analysis implementation, notebooks, charts, anonymization
+and report presentation within the PLAN's humanist requirements. Proxy bands,
+English-level availability, uncertainty interpretation and analysis metric
+semantics need agreement with Member 2 and the affected data owner. The listed
+proxy families are prescribed; their thresholds and operational definitions are
+not finalized here. No findings, portraits or chart implementation exist yet.
+
+## Manifest convention awaiting shared confirmation
+
+The current `common.run_logging.log_run` implementation appends one observed
+terminal event, `SUCCEEDED` or `FAILED`, per attempt. `(run_id, stage, started_at)`
+is the proposed attempt identity. Counts are nonnegative and finish cannot
+precede start. Local `num_executors=1` represents the local execution process;
+cluster allocation/dynamic-executor accounting must be verified and agreed.
+
+Append-only manifest behavior is required by the PLAN. Exact status vocabulary,
+attempt identity, primary-input meaning and benchmark counting rules are shared
+conventions, not a unilateral Member 1 freeze. The helper never overwrites old
+rows; the example manifest file is validated but not seeded. A hard process death
+may prevent a terminal append, so absence does not mean success. Recovery across
+systems belongs to the relevant stage owner and shared integration agreement.
+
+## Dataproc-dependent decisions requiring verification
+
+Member 1 must inspect actual Spark/Scala, Python, Java and Hadoop versions,
+HDFS availability/permissions and filesystem behavior, compatible Iceberg/JDBC
+jars, download policy and PostgreSQL network/TLS/role requirements. The configured
+HadoopCatalog on HDFS is the current remote proposal; compatibility and operational
+settings remain unverified. Do not invent hosts, queues, paths or executor settings.
+
+Member 2 must verify compatible model/package versions, distribution and loading
+on every executor, offline model access if needed, and actual distributed runtime.
+Member 3 must verify serving transactions/permissions and JupyterHub/analysis
+requirements. Supabase capacity and the need for a demo subset also remain
+unverified. Use the approved PLAN's conditional fallbacks only when evidence
+requires them; no university infrastructure is changed by this foundation.
+
+The local baseline can be handed off now. Satisfying the PLAN's cluster-matching
+version requirement may require a coordinated local dependency update after
+preflight. Remote compatibility, deployment choices and benchmark results are
+not finalized by local success.
+
+Technical references: [Iceberg catalogs](https://iceberg.apache.org/docs/1.8.1/spark-configuration/),
+[Iceberg DDL](https://iceberg.apache.org/docs/1.8.1/spark-ddl/),
+[Spark runtime requirements](https://downloads.apache.org/spark/docs/3.5.5/),
+[Airflow LocalExecutor](https://airflow.apache.org/docs/apache-airflow/2.10.5/core-concepts/executor/local.html).
+
+## Scope and handoff status
+
+The existing artifacts remain shared foundation work: `common/contracts.py`
+validates interfaces rather than computing rankings; fixture generation uses
+mock embeddings/scores and a fixture digest helper; local loading directly seeds
+examples; the pipeline runner and tests invoke/validate future stages rather
+than implement them. The serving ledger/view and associated tests are shared
+DDL/contracts with provisional Member 3 policies. Member 2/3 implementation
+directories contain instructions and placeholders only.
+
+The foundation supports GitHub handoff and independent local development. It
+is not a completed pipeline, a team-approved freeze or verified remote deployment.
+Confirm the decisions above with affected owners before freeze. Member 1 defaults
+need no additional approval of another member's internal implementation. Commit
+and push only as authorized by the current task; no new stage logic is included.

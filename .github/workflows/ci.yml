@@ -1,0 +1,68 @@
+name: PrismaLake foundation and fixture integration
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: prismalake-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  foundation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Generate local-only credentials and verify Compose
+        run: |
+          python3 scripts/init_env.py
+          docker compose config --quiet
+      - name: Build pinned runtime
+        run: docker compose build spark
+      - name: Unit tests and schema/fixture contracts
+        run: docker compose run --rm --no-deps --entrypoint pl-python spark -m pytest tests/unit tests/contracts -p no:cacheprovider
+      - name: Start and check required local services
+        run: docker compose up -d --wait --wait-timeout 240
+      - name: Check Airflow metadata and scheduler
+        run: |
+          docker compose exec -T airflow-webserver airflow db check
+          docker compose exec -T airflow-scheduler airflow jobs check --job-type SchedulerJob --local
+      - name: Load deterministic synthetic fixture tables
+        run: docker compose exec -T spark pl-python -m scripts.load_fixtures --confirm-local-fixtures
+      - name: PostgreSQL, pgvector, Spark, JDBC and Iceberg smoke tests
+        run: docker compose exec -T spark pl-python -m pytest tests/integration -p no:cacheprovider
+      - name: Run implemented module tests
+        run: |
+          docker compose exec -T spark pl-python -c 'from pathlib import Path; import subprocess; paths=[str(p) for p in Path("stages").glob("*/tests") if list(p.glob("test_*.py"))]; print("Module test directories:", paths or "none implemented yet"); subprocess.run(["pl-python", "-m", "pytest", "-p", "no:cacheprovider", *paths], check=True) if paths else None'
+      - name: Report real pipeline availability
+        id: pipeline
+        run: |
+          python3 - <<'PY'
+          import os
+          from scripts.pipeline_status import missing_stages
+          missing = missing_stages()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"ready={str(not missing).lower()}\n")
+          message = "Real end-to-end fixture pipeline is available." if not missing else "End-to-end fixture pipeline NOT RUN. Missing real stages: " + ", ".join(missing) + ". Foundation checks do not certify the full pipeline."
+          print(message)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write(message + "\n")
+          PY
+      - name: Run all four real stages on an isolated clean local lake
+        if: steps.pipeline.outputs.ready == 'true'
+        run: |
+          docker compose stop
+          docker compose -p prismalake-pipeline up -d --wait --wait-timeout 180 postgres spark
+          docker compose -p prismalake-pipeline exec -T spark pl-python -m scripts.run_fixture_pipeline --run-id ci-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Service status on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose -p prismalake-pipeline ps -a
+      - name: Clean up disposable CI resources
+        if: always()
+        run: |
+          docker compose down --volumes --remove-orphans
+          docker compose -p prismalake-pipeline down --volumes --remove-orphans

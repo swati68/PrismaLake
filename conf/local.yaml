@@ -1,0 +1,35 @@
+extends: base.yaml
+environment: local
+catalog:
+  warehouse: file:///warehouse
+spark:
+  master: local[2]
+  num_executors: 1
+  conf:
+    spark.driver.memory: 1g
+    spark.sql.shuffle.partitions: 2
+    spark.ui.enabled: false
+dependencies:
+  jars:
+    - /opt/prismalake/jars/iceberg-spark-runtime-3.5_2.12-1.8.1.jar
+    - /opt/prismalake/jars/postgresql-42.7.5.jar
+  packages: []
+postgres:
+  source: &source
+    host: postgres
+    port: 5432
+    database: prismalake
+    jdbc_url: jdbc:postgresql://postgres:5432/prismalake
+    sslmode: disable
+    connect_timeout: 10
+    user: prismalake_reader
+    password: ${LOCAL_SOURCE_PASSWORD}
+  serving:
+    <<: *source
+    user: prismalake_writer
+    password: ${LOCAL_SERVING_PASSWORD}
+  # Used only by explicitly local fixture/bootstrap commands, never stage logic.
+  bootstrap:
+    <<: *source
+    user: postgres
+    password: ${LOCAL_POSTGRES_PASSWORD}

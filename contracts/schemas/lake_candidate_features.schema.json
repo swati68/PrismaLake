@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/lake.candidate_features",
+  "title": "lake.candidate_features",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "skills": {
+      "type": "array",
+      "x-spark-type": "ARRAY<STRING>",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "extraction_confidence": {
+      "type": "number",
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "unmapped_text_ratio": {
+      "type": "number",
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "text_length": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "embedding": {
+      "type": "array",
+      "x-spark-type": "ARRAY<DOUBLE>",
+      "minItems": 384,
+      "maxItems": 384,
+      "items": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1
+      }
+    },
+    "model_version": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "run_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "id",
+    "skills",
+    "extraction_confidence",
+    "unmapped_text_ratio",
+    "text_length",
+    "embedding",
+    "model_version",
+    "run_id"
+  ],
+  "x-primary-key": [
+    "run_id",
+    "id"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}

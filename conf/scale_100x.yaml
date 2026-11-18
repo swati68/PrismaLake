@@ -1,0 +1,3 @@
+scale:
+  factor: 100
+  synthetic_direct_to_lake: true

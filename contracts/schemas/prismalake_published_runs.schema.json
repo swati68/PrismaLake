@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/prismalake.published_runs",
+  "title": "prismalake.published_runs",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "published_at": {
+      "type": "string",
+      "x-spark-type": "TIMESTAMP",
+      "format": "date-time"
+    },
+    "input_snapshot_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-spark-type": "BIGINT",
+      "minimum": 1
+    },
+    "row_count": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "content_sha256": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "run_id",
+    "published_at",
+    "input_snapshot_id",
+    "row_count",
+    "content_sha256"
+  ],
+  "x-primary-key": [
+    "run_id"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "append-only"
+}

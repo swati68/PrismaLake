@@ -1,0 +1,197 @@
+# PrismaLake agent instructions
+
+## Purpose and specifications
+
+PrismaLake is NYU CS-GY 6513 Big Data's Fall 2026 final project. It moves expensive
+analytical and semantic workloads off operational PostgreSQL into an Apache
+Iceberg lakehouse, processes them with Apache Spark, and returns results as
+ordinary PostgreSQL tables. Talent matching demonstrates the reproducible
+PostgreSQL → Iceberg → Spark → PostgreSQL loop. Benchmarks and Data Humanism
+analysis examine scalability, information loss, uncertainty and ranking visibility.
+
+Before changing the project, read both original specifications completely,
+including tables and the PLAN's dataset selection:
+
+- [Proposal](docs/Project%20Proposal.docx): objectives and motivation.
+- [Approved PLAN](docs/PLAN.pages), with a [readable export](docs/PLAN.txt): implementation authority for architecture,
+  stack, ownership, interfaces and schedule; takes precedence over the proposal.
+
+The Pages PLAN has a complete text export for Linux/non-Pages agents. Verify
+`docs/PLAN.pages` against the SHA-256 recorded in `docs/PLAN.txt` before using
+the export; if they differ, re-extract the original rather than rely on stale text.
+The Word proposal is a DOCX ZIP with its text in `word/document.xml`.
+Preserve both originals. Do not redesign or simplify the approved architecture.
+Read [README.md](README.md) for executable onboarding commands,
+[contracts/ASSUMPTIONS.md](contracts/ASSUMPTIONS.md) for decision ownership/status,
+and the relevant module instructions. These summaries do not replace the PLAN.
+
+## Implemented and pending
+
+Implemented: SQL/JSON contracts, deterministic synthetic fixtures, shared config,
+Spark/JDBC/table/UTC/run-logging helpers, pinned local Docker services, tests,
+GitHub Actions and read-only Dataproc preflight tooling.
+
+Pending: actual ingestion, NLP/features, model loading, matching/scoring,
+publication transactions, analysis jobs, scale generation, benchmark harness and
+Airflow DAGs. Seeded outputs are interface examples, not an end-to-end stage run
+or performance evidence. Do not add business logic during an onboarding-only task.
+
+## Architecture and stage interfaces
+
+| Stage | Reads | Writes | Owner |
+| --- | --- | --- | --- |
+| Ingest | PostgreSQL `app.candidates`, `app.jobs` | Iceberg `lake.candidates`, `lake.jobs`, `lake.ingestion_state` | Member 1 |
+| Features | Raw lake candidates/jobs | `lake.candidate_features`, `lake.job_features` | Member 2 |
+| Match | Feature tables, agreed table-based metadata access | `lake.matches` | Member 2 |
+| Publish | LSH rows from `lake.matches` | PostgreSQL `prismalake.matches`, `prismalake.latest_matches` | Member 3 |
+| Analyze | Lake tables and `lake.run_manifest` | Charts and aggregate exports | Member 3 |
+
+Ingestion uses Spark JDBC, an `updated_at` watermark and Iceberg `MERGE INTO`.
+Features preserve raw context, extract skills/confidence and embed text across
+executors. MLlib LSH reduces candidate pairs; keyword and exact strategies supply
+baselines behind one interface. Matches include component scores, final score,
+uncertainty bounds and ranks. Publication stages data and swaps to final in one
+transaction. Applications query the latest successful run with plain SQL.
+
+Stages communicate only through agreed tables. Never import another stage's
+implementation, even between features and matching. Put reusable infrastructure
+in `common/`. Each stage accepts a `run_id`, is safely rerunnable, runs independently
+and appends timing/counts to `lake.run_manifest`. Airflow holds no business logic.
+The required future stage CLI is:
+
+```sh
+spark-submit stages/<stage>/run.py --config conf/<env>.yaml --run-id <id>
+```
+
+Owners add `run.py`, `core.py`, a module README and fixture tests when their
+implementation phase is authorized. Analysis lives in `analysis/`; its exact
+entry-point filename is not specified by the PLAN.
+
+## Stack and environments
+
+- PostgreSQL 16 + pgvector locally; Supabase for the hosted PostgreSQL demo.
+- Spark/PySpark/Spark SQL/JDBC/MLlib; Iceberg on **Hadoop HDFS on NYU Dataproc**.
+- Initial `all-MiniLM-L6-v2` embeddings: normalized 384-dimensional arrays,
+  distributed through `mapInPandas`, model loaded once per executor. A driver
+  Python loop does not meet the PLAN. No model is installed by this foundation.
+- Airflow for scheduling/dependencies/backfills; a plain Dataproc run script is
+  also planned. NYU JupyterHub supports exploration and analysis notebooks.
+- Docker Compose for local fixtures; pytest and GitHub Actions for checks.
+
+README records exact local pins. The local HadoopCatalog uses the persistent
+`file:///warehouse` volume and Spark `local[2]`; it does not replace Dataproc/HDFS.
+Local success does not verify cluster versions. Member 1 must inspect Spark/Scala,
+Python/Java/Hadoop, HDFS permissions, compatible jars and network/download policy
+before aligning local dependencies and running remotely. Members 2/3 verify their
+model/executor and serving/analysis requirements. Supabase capacity is unverified.
+Use the PLAN's conditional connectivity/download/subset fallbacks only as needed.
+
+Infrastructure comes from `conf/local.yaml`, `dataproc.yaml`, `supabase.yaml` and
+10x/100x overlays. Use `common.config.load_config`; inject connections, catalog,
+warehouse, table names and dependencies through config, not business code.
+Compose injects private `.env` values; Python does not source that file directly.
+
+## Ownership and onboarding
+
+Team: Ashley Goluoglu, Sanjana Chaudhary and **Swati Singh (Member 1)**. Names for
+Members 2/3 have not been assigned here; identify their role from the user's
+statement, not the order of names.
+
+| Role | Owned directories and responsibilities | Module instructions |
+| --- | --- | --- |
+| Member 1 | `common/`, `stages/ingest/`, `orchestration/`, `scripts/`, `infrastructure/`; platform/data prep, ingestion, scale tooling, orchestration, benchmark harness, B1/B2/B3 and B5 with Member 3 | [Ingest](stages/ingest/AGENTS.md), [Airflow](orchestration/airflow/AGENTS.md) |
+| Member 2 | `stages/features/`, `stages/match/`; extraction, distributed embeddings, matchers, scoring/uncertainty, B4 | [Features](stages/features/AGENTS.md), [Match](stages/match/AGENTS.md) |
+| Member 3 | `stages/publish/`, `analysis/`, report figures/structure; publication, app queries, humanist analysis/charts, B5 with Member 1 | [Publish](stages/publish/AGENTS.md), [Analysis](analysis/AGENTS.md) |
+
+Shared schemas, fixtures, config, root documentation, tests and CI are integration
+surfaces. Preserve them regardless of who will implement the producer. Member 1
+owns common helper implementation, not unilateral downstream semantic policy.
+
+For “I am Member X; verify infrastructure and prepare my environment”:
+
+1. Read both specifications, the three root onboarding documents and that role's
+   linked module instructions. Inspect the checkout and preserve existing work.
+2. Follow README prerequisite, private configuration, startup, fixture and test
+   commands, including Airflow checks. Reuse a working `.env`; do not rotate it
+   or overwrite valuable local outputs just to repeat onboarding.
+3. Identify the role's pending decisions in ASSUMPTIONS.md, prepare an owned
+   feature branch using README, and report readiness and actual check results.
+4. Develop against raw/feature/match fixtures without waiting for other stages.
+   Do not implement stages or another member's algorithms during onboarding.
+
+## Contracts and approval boundaries
+
+PLAN Section 5 fixes required fields. `contracts/schemas/*.schema.json` is the
+machine-readable source; `scripts/render_contracts.py` generates both SQL files.
+Check generation rather than hand-editing derived SQL. Scores are 0–1, timestamps
+UTC, raw tables retain source text and soft deletions, and deleted entities never
+appear in matches. Preserve matcher and uncertainty fields, LSH-only serving,
+the required index and `latest_matches` view.
+
+ASSUMPTIONS.md is the decision-status reference:
+
+- **Finalized Member 1:** source/raw types and nullability, ID-based current state,
+  category partitions, per-source watermark state, inclusive replay with 300-second
+  lookback/60-second lag, serialized writers, and raw commit before state advance.
+  Timestamp discipline and bounded late commits are prerequisites, not proven CDC.
+- **Shared review:** downstream keys/nullability, per-matcher/tie rules, metadata
+  snapshot access, lineage, immutable completed runs and manifest conventions.
+- **Member 2:** extraction, matcher parameters, score formula/weights, missingness
+  and uncertainty methods within PLAN requirements.
+- **Member 3:** publication/recovery and analysis implementation. The current
+  `published_runs` support ledger, digest and latest/empty-run policies are shared
+  development defaults provisional under Member 3 review, despite existing tests.
+- **Remote verification:** actual Dataproc compatibility, operational settings,
+  model distribution and Supabase access/capacity.
+
+An implemented validator or passing test does not establish teammate approval.
+Before freeze, affected owners confirm unspecified shared interfaces; after
+freeze, changes require agreement from everyone affected plus synchronized SQL,
+fixtures, tests and consumers. Do not discard required fields to resolve a choice.
+
+## Development, security and integration
+
+Use feature branches and PRs with at least one reviewer; agent-created branches
+use `codex/` unless instructed otherwise. Follow README's branch/PR workflow and
+report blockers as GitHub Issues when authorized. Commit/push only when authorized
+by the current task. Do not overwrite teammate work or force-push shared branches.
+
+Use the pinned container environment and fixture tests. CI runs unit/contracts,
+infrastructure and available module tests; it explicitly reports missing stages.
+Once all four real entry points exist, it runs them on an isolated clean lake
+seeded only with source inputs and validates real outputs. Failing required
+checks block merging; no passing stubs or silent skips. Keep Airflow thin.
+
+Generate private credentials with `scripts/init_env.py`; never commit `.env`,
+credential-bearing URLs, provider keys or notebook/log secrets. Source stages use
+read credentials; serving uses a writer scoped to `prismalake`. Bootstrap credentials
+are local fixture/setup tools only. Preserve remote TLS requirements.
+
+Commit only small synthetic/anonymized fixtures and reviewed report artifacts.
+Keep raw/scale datasets, models/caches, lake files, volumes and runtime state out
+of Git. Record code/config/data/model versions, run IDs, input snapshots and
+actual counts/timings; distinguish synthetic scale runs, cached embeddings,
+extrapolation and failed runs from measured complete-pipeline results.
+
+The PLAN uses Djinni English recruitment data: about 230K candidates × 142K jobs
+(~3×10¹⁰ pairs). Its ~150K job source corpus differs from the 141,897-record English
+split; report loaded counts/subsets. Synthetic 10x/100x data goes directly to the
+lake. The proposal's 10¹¹-pair example is motivation, not an executed benchmark.
+
+B1 measures pgvector exact top-50 time/memory at 1K/10K/100K/full candidates; B2
+per-stage data scaling; B3 10x with 2/4/8 executors; B4 LSH recall@50 versus exact
+and runtime; B5 latest-view serving latency. Humanist work covers lossiness,
+score-range overlap, group visibility and semantic/keyword differences, with an
+anonymized portrait per key finding. Agree proxy bands/definitions; they are not
+demographics. Acknowledge the dataset's single-country, IT-only limits.
+
+## Schedule
+
+Approved window: Nov 17–30, 2026. Contracts/helpers/fixtures/CI target Nov 18;
+local/Dataproc tracer bullet Nov 19; parallel build Nov 20–23; real 1x run Nov 24;
+code freeze Nov 25 end of day; benchmarks/analysis Nov 26–27; report/slides Nov
+28–29; rehearsal/buffer Nov 30. These are targets, not completion evidence.
+Mon/Wed/Fri async check-ins and Day 3/8 live syncs support integration. Cut optional
+features rather than pipeline stages if integration slips. Report any lighter
+replacement for proposed Spark NLP; do not add proposal-only scope or choose an
+unspecified chart/extraction tool for another owner.

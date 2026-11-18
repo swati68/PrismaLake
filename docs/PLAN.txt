@@ -1,0 +1,170 @@
+READABLE EXPORT OF THE APPROVED PLAN
+Source: docs/PLAN.pages
+SHA-256: 78e81de7cad5b1c2b44a19b88cb7cd355fe32bed7eb42f9cc290716477c82c81
+
+This is the complete textual content of the source, including its five nonempty
+tables. Table cells are separated by |; layout/formatting and empty table objects
+are omitted. The original Pages document is authoritative. Verify its checksum
+before relying on this export; regenerate the export whenever the source changes.
+
+PrismaLake: Implementation Plan
+Team: Ashley Goluoglu, Sanjana Chaudhary, Swati Singh
+ Window: Two weeks, Tue Nov 17 – Mon Nov 30, 2026
+ Goal: A reproducible, modular PostgreSQL → Iceberg → Spark → PostgreSQL pipeline that matches candidates to jobs at scale. It comes with benchmarks showing where Postgres alone stops scaling, and a Data Humanism analysis of what the pipeline loses and whom the ranking hides.
+1. Definition of Done
+The full pipeline runs end to end from a clean clone, on fixtures locally and on real data on Dataproc.
+Every stage runs on its own from the command line and passes its tests.
+The app can read ranked matches from Postgres with plain SQL.
+The benchmark and Data Humanism results are in the report, with actual results clearly separated from proposed capabilities.
+2. Design Principles
+Contracts first: Modules communicate only through tables with agreed schemas. No module imports another module's code. Contracts are frozen on Day 2.
+Atomic stages: Each stage reads named tables, writes named tables, is keyed by a run_id, and is safe to re-run.
+Injected infrastructure: Postgres connection, Iceberg catalog, storage paths and table names come from config files. Moving from local to Dataproc, or from Docker Postgres to Supabase, is a config change, not a code change.
+Interchangeable strategies: Matchers (LSH, keyword, exact) share one interface. Adding a matcher doesn't touch the pipeline.
+Tracer bullet early: A stub version of the whole pipeline runs end to end by Day 3, so integration problems surface in Week 1.
+Thin orchestration: Airflow only calls stage entry points. It holds no business logic.
+3. Pipeline Stages
+
+Stage | Reads | Writes | Owner
+ingest | app.candidates, app.jobs (Postgres) | lake.candidates, lake.jobs, lake.ingestion_state | Member 1
+features | lake.candidates, lake.jobs | lake.candidate_features, lake.job_features | Member 2
+match | feature tables | lake.matches | Member 2
+publish | lake.matches | prismalake.matches (Postgres) | Member 3
+analyze | all lake tables, lake.run_manifest | charts, aggregate exports | Member 3
+
+Every stage also appends a row to lake.run_manifest, which records timings and row counts. That table feeds the benchmarks automatically.
+Every stage runs the same way:
+ spark-submit stages/<stage>/run.py --config conf/<env>.yaml --run-id <id>
+4. Environments
+
+Environment | Used for
+Local (Docker Compose) | Daily development on fixtures. Postgres 16 with pgvector, Spark, Airflow. CI runs here.
+NYU Dataproc | HDFS-backed Iceberg lake, real-data runs, 10x/100x scale runs, executor-scaling benchmarks
+NYU JupyterHub | Exploration and Data Humanism notebooks, final charts
+Supabase | One demo run against a real hosted Postgres by swapping only the connection string, proving the "any Postgres" claim
+
+Day 1 environment checks (everyone, before building anything):
+Can Dataproc reach an external Postgres (Supabase)? If not, run Postgres on the Dataproc master node or stage source data in HDFS.
+Which Spark and Python versions does Dataproc run? Pin the local Docker image to match.
+Can Dataproc download packages (Iceberg jar, sentence-transformers, the MiniLM model)? If not, upload them to HDFS once and load from there.
+Does the Djinni dataset fit within the Supabase plan's storage limit? If not, load a subset into Supabase for the demo only.
+5. Data Contracts (frozen Day 2)
+All scores are normalized to 0–1. Timestamps are UTC.
+Postgres source (app schema, owned by Member 1)
+app.candidates: candidate_id, title, resume_text, skills_text, experience_years, category, english_level (if available), updated_at, is_deleted
+app.jobs: job_id, title, description, required_skills_text, experience_required, category, updated_at, is_deleted
+Lake (Iceberg on HDFS)
+lake.candidates / lake.jobs (Member 1): source fields, plus ingested_at and run_id. Partitioned by category.
+lake.ingestion_state (Member 1): table_name, watermark
+lake.candidate_features / lake.job_features (Member 2): id, skills (array), extraction_confidence, unmapped_text_ratio, text_length, embedding (384-dim, normalized), model_version, run_id
+lake.matches (Member 2): run_id, job_id, candidate_id, matcher (lsh / keyword / exact), semantic_score, skill_score, experience_score, final_score, score_low, score_high, rank, computed_at. Top 50 per job.
+lake.run_manifest (all stages): run_id, stage, started_at, finished_at, input_snapshot_id, rows_in, rows_out, num_executors, status
+Postgres results (prismalake schema, Member 3)
+prismalake.matches: the same columns as lake.matches (LSH matcher only), indexed on (job_id, run_id, rank)
+prismalake.latest_matches: a view of the latest successful run. This is what the app queries.
+Rules
+Deleted records (is_deleted) never appear in matches.
+Scoring weights live in config. Member 2 documents the formula and the uncertainty-range method.
+Changing a contract after Day 2 needs agreement from everyone affected, plus updated fixtures.
+6. Repository Structure
+prismalake/
+├── contracts/            # SQL + JSON schemas (frozen Day 2)
+├── common/               # Spark session, config loader, table read/write
+├── stages/
+│   ├── ingest/           # each stage: run.py (CLI), core.py (logic), tests/
+│   ├── features/
+│   ├── match/            # matchers/: lsh, keyword, exact (one interface)
+│   └── publish/
+├── analysis/             # humanism + benchmarks (reads tables only)
+├── orchestration/airflow/
+├── conf/                 # local.yaml, dataproc.yaml, supabase.yaml, scale_10x.yaml, scale_100x.yaml
+├── data/fixtures/        # ~200 candidates, ~50 jobs, expected outputs
+├── scripts/              # dataset prep, scale generator, Dataproc run script
+├── docker-compose.yml
+└── README.md
+7. Ownership
+Member 1: Platform, Ingestion and Orchestration
+Owns: common/, stages/ingest/, orchestration/, scripts/, infrastructure
+Docker Compose (Postgres + pgvector, Spark, Airflow) and the Dataproc setup
+common/ package: Spark session factory, Iceberg catalog config, table I/O
+Djinni dataset prep and loading into Postgres
+Incremental Spark JDBC ingestion with an updated_at watermark and MERGE INTO
+Scale generator: 10x/100x synthetic data written directly to the lake (bypasses Postgres limits)
+Airflow DAG plus a plain run script for Dataproc
+Benchmark harness, and runs for B1, B2, B3 and B5 (Section 9)
+Done when: fixture records move from Postgres into Iceberg on their own, re-runs pick up only changes, and time travel can be demonstrated.
+Member 2: Features and Matching
+Owns: stages/features/, stages/match/
+Text preprocessing and skill extraction, with extraction_confidence and unmapped_text_ratio
+Distributed embeddings (all-MiniLM-L6-v2) using mapInPandas, with the model loaded once per executor. This must run on the cluster, not in a Python loop.
+LSH matcher (Spark MLlib) plus keyword and exact baselines behind one interface
+Scoring with documented weights and uncertainty ranges
+Benchmark B4: LSH recall@50 vs. exact, against runtime
+Done when: given fixture lake tables, both stages produce valid feature and match tables without any live ingestion.
+Member 3: Serving and Data Humanism Analysis
+Owns: stages/publish/, analysis/, report figures
+Publish: write to a staging table, then swap to final in a single transaction; maintain the latest_matches view
+Example app queries, and serving-latency checks with Member 1 (B5)
+Data Humanism analysis (Section 10) as Spark jobs plus JupyterHub notebooks
+All report charts, built from benchmark results and analysis exports
+Owns the report structure; everyone contributes their sections
+Done when: given a fixture matches table, publish produces queryable results in Postgres and every analysis script runs on fixture data.
+8. Team Rules
+Each stage has one documented entry point, its own README, and tests that run on fixtures.
+Contract tests: CI checks every stage's output against contracts/.
+CI (GitHub Actions): runs the full fixture pipeline on every pull request. A failing pull request doesn't merge.
+Work on feature branches with pull requests and at least one reviewer. Report blockers as GitHub Issues.
+No module waits on another module's unfinished code. Build against fixtures.
+New features are dropped if they threaten integration after code freeze.
+Check-ins: a 10-minute async update in chat every Mon/Wed/Fri, plus live syncs on Day 3 and Day 8.
+9. Benchmark Plan
+
+ID | Question | Method | Owner
+B1 | Where does Postgres alone stop scaling? | pgvector exact top-50 in Postgres at 1K / 10K / 100K / full candidates, recording time and memory | Member 1
+B2 | How does PrismaLake scale with data? | Per-stage runtime at 1x / 10x / 100x on Dataproc, from run_manifest | Member 1
+B3 | Does adding compute help? | 10x run with 2 / 4 / 8 executors | Member 1
+B4 | What does approximation cost? | LSH vs. exact: recall@50 against runtime | Member 2
+B5 | Is serving fast for the app? | Latency of latest_matches queries | Members 1 + 3
+
+Real data is about 230K candidates × 142K jobs, roughly 3×10¹⁰ pairs. Cite that figure in the report.
+10. Data Humanism Analysis (Member 3)
+Group proxies (Djinni has no demographic data): experience band, job category, profile length band, and English level if available. These must be agreed by Day 2.
+Lossiness audit: distribution of unmapped_text_ratio by group. Whose stories does the pipeline keep least of?
+Uncertainty: visualize score ranges, not just ranks. How often do top-ranked candidates' ranges overlap?
+Surfacing bias: each group's share of top-50 slots vs. its share of the candidate pool
+Semantic vs. keyword: which candidates gain or lose visibility when you switch matchers
+Portraits: for each key finding, one traced individual (anonymized)
+Dataset reflection: what a single-country, IT-only dataset can and can't tell us
+11. Timeline
+
+Day | Date | Milestone
+1 | Tue Nov 17 | Kickoff: confirm roles and contracts; run the Day 1 environment checks
+2 | Wed Nov 18 | Contracts, common/, fixtures and CI merged and frozen
+3 | Thu Nov 19 | Tracer bullet: stub pipeline runs end to end locally and on Dataproc; live sync
+4–7 | Fri Nov 20 – Mon Nov 23 | Parallel build against fixtures
+8 | Tue Nov 24 | First real-data (1x) run on Dataproc; live sync
+9 | Wed Nov 25 | Integration fixes; code freeze at end of day
+10–11 | Thu Nov 26 – Fri Nov 27 | Benchmarks (10x/100x, scaling) and Data Humanism analysis (Thanksgiving: async work)
+12–13 | Sat Nov 28 – Sun Nov 29 | Report and slides drafted, with figures in
+14 | Mon Nov 30 | Rehearsal and buffer
+
+12. Risks and Fallbacks
+
+Risk | Fallback
+Dataproc can't reach external Postgres | Postgres on the Dataproc master, or source data staged to HDFS for cluster runs
+No package downloads on Dataproc | Jars and model uploaded to HDFS once, loaded from there
+Embeddings too slow at 100x | Run 100x on features and matching with cached embeddings; report the extrapolation honestly
+Spark NLP replaced by lighter extraction | State the deviation from the proposal and the reasoning in the report
+Integration slips | The tracer bullet and CI catch it early; cut optional features, not stages
+
+
+
+Suggested Dataset:
+Djinni Recruitment Dataset
+Real-world anonymized recruitment data, 2020–2023
+Published as a research dataset with separate candidate-profile and job-description collections.
+Candidate profiles, source corpus ~230K
+Job descriptions, source corpus ~150K
+The published corpus offers profile text, job descriptions, skills-related fields, experience indicators and identifiers. The English job-description split has 141,897 records.
+https://huggingface.co/datasets/lang-uk/recruitment-dataset-candidate-profiles-english?utm_source=chatgpt.com
+https://huggingface.co/datasets/lang-uk/recruitment-dataset-job-descriptions-english?utm_source=chatgpt.com

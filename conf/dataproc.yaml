@@ -1,0 +1,30 @@
+extends: base.yaml
+environment: dataproc
+catalog:
+  warehouse: ${DATAPROC_ICEBERG_WAREHOUSE}
+spark:
+  # spark-submit supplies the cluster master; no NYU deployment settings assumed.
+  master: null
+  num_executors: ${DATAPROC_NUM_EXECUTORS}
+  conf: {}
+dependencies:
+  # Populate after preflight with jars matching cluster Spark/Scala versions.
+  jars:
+    - ${DATAPROC_ICEBERG_JAR}
+    - ${DATAPROC_POSTGRES_JAR}
+  packages: []
+postgres:
+  source: &remote
+    host: ${REMOTE_POSTGRES_HOST}
+    port: ${REMOTE_POSTGRES_PORT:-5432}
+    database: ${REMOTE_POSTGRES_DATABASE}
+    jdbc_url: ${REMOTE_POSTGRES_JDBC_URL}
+    sslmode: ${REMOTE_POSTGRES_SSLMODE:-verify-full}
+    sslrootcert: ${REMOTE_POSTGRES_SSLROOTCERT:-}
+    connect_timeout: 10
+    user: ${REMOTE_POSTGRES_READ_USER}
+    password: ${REMOTE_POSTGRES_READ_PASSWORD}
+  serving:
+    <<: *remote
+    user: ${REMOTE_POSTGRES_WRITE_USER}
+    password: ${REMOTE_POSTGRES_WRITE_PASSWORD}

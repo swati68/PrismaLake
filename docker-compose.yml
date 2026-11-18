@@ -1,0 +1,97 @@
+name: prismalake
+x-runtime: &runtime
+  image: prismalake-runtime:0.1.0
+  build:
+    context: .
+    dockerfile: infrastructure/Dockerfile
+  env_file: .env
+  environment: &runtime-environment
+    PYTHONPATH: /workspace
+    SPARK_LOCAL_IP: 127.0.0.1
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: "2"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_FOLDER: /workspace/orchestration/airflow
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${LOCAL_AIRFLOW_DB_PASSWORD:?Run python3 scripts/init_env.py}@postgres:5432/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?Run python3 scripts/init_env.py}
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?Run python3 scripts/init_env.py}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    AIRFLOW__WEBSERVER__WORKERS: "1"
+  working_dir: /workspace
+  volumes:
+    - .:/workspace:ro
+    - warehouse:/warehouse
+    - airflow-logs:/opt/airflow/logs
+  depends_on:
+    postgres:
+      condition: service_healthy
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.0-pg16@sha256:a132765ec351c65111b5b675928a3a0515a466a40f97277329db8b8209ad8bc9
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: prismalake
+      POSTGRES_PASSWORD: ${LOCAL_POSTGRES_PASSWORD:?Run python3 scripts/init_env.py}
+      LOCAL_SOURCE_PASSWORD: ${LOCAL_SOURCE_PASSWORD:?Run python3 scripts/init_env.py}
+      LOCAL_SERVING_PASSWORD: ${LOCAL_SERVING_PASSWORD:?Run python3 scripts/init_env.py}
+      LOCAL_AIRFLOW_DB_PASSWORD: ${LOCAL_AIRFLOW_DB_PASSWORD:?Run python3 scripts/init_env.py}
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      - 127.0.0.1:${POSTGRES_HOST_PORT:-55432}:5432
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infrastructure/init-postgres.sh:/docker-entrypoint-initdb.d/10-prismalake.sh:ro
+      - ./contracts:/contracts:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d prismalake"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  spark:
+    <<: *runtime
+    entrypoint: [/bin/bash, -c]
+    command: ["exec sleep infinity"]
+    healthcheck:
+      test: [CMD-SHELL, "test -f /opt/prismalake/jars/iceberg-spark-runtime-3.5_2.12-1.8.1.jar && pl-python -c 'import pyspark; assert pyspark.__version__ == \"3.5.5\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+  airflow-init:
+    <<: *runtime
+    entrypoint: [/bin/bash, /workspace/infrastructure/init-airflow.sh]
+    restart: "no"
+  airflow-webserver:
+    <<: *runtime
+    command: webserver
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    ports:
+      - 127.0.0.1:${AIRFLOW_HOST_PORT:-8080}:8080
+    healthcheck:
+      test: [CMD-SHELL, "curl --fail --silent http://localhost:8080/health > /dev/null"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+  airflow-scheduler:
+    <<: *runtime
+    command: scheduler
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD-SHELL, "curl --fail --silent http://localhost:8974/health > /dev/null"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+volumes:
+  postgres-data:
+  warehouse:
+  airflow-logs:

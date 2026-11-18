@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/app.candidates",
+  "title": "app.candidates",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "candidate_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-spark-type": "STRING"
+    },
+    "resume_text": {
+      "type": "string",
+      "x-spark-type": "STRING"
+    },
+    "skills_text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-spark-type": "STRING"
+    },
+    "experience_years": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0
+    },
+    "category": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-spark-type": "STRING"
+    },
+    "english_level": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-spark-type": "STRING"
+    },
+    "updated_at": {
+      "type": "string",
+      "x-spark-type": "TIMESTAMP",
+      "format": "date-time"
+    },
+    "is_deleted": {
+      "type": "boolean",
+      "x-spark-type": "BOOLEAN"
+    }
+  },
+  "required": [
+    "candidate_id",
+    "title",
+    "resume_text",
+    "skills_text",
+    "experience_years",
+    "category",
+    "english_level",
+    "updated_at",
+    "is_deleted"
+  ],
+  "x-primary-key": [
+    "candidate_id"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}

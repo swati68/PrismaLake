@@ -1,0 +1,68 @@
+# Private environment files (retain the safe template).
+.env
+.env.*
+!.env.example
+.direnv/
+
+# Credentials and private keys.
+.aws/
+.ssh/
+secrets/
+credentials/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# OS and editor files.
+.DS_Store
+._*
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Python environments, build outputs, and caches.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+build/
+dist/
+*.egg-info/
+.ipynb_checkpoints/
+
+# Local runtime state and generated logs.
+*.log
+logs/
+tmp/
+spark-warehouse/
+metastore_db/
+derby.log
+airflow.db
+airflow.cfg
+airflow-webserver.pid
+airflow-scheduler.pid
+
+# Model and package caches, local storage, datasets, and generated results.
+.cache/
+.models/
+models/
+warehouse/
+lakehouse/
+volumes/
+artifacts/
+outputs/
+
+# data/ is for small reviewed fixtures only; do not ignore fixture file formats.
+/data/*
+!/data/fixtures/

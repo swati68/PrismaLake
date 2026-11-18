@@ -1,0 +1,35 @@
+version: 1
+catalog:
+  name: prismalake
+  namespace: lake
+  type: hadoop
+tables:
+  app.candidates: app.candidates
+  app.jobs: app.jobs
+  lake.candidates: lake.candidates
+  lake.jobs: lake.jobs
+  lake.ingestion_state: lake.ingestion_state
+  lake.candidate_features: lake.candidate_features
+  lake.job_features: lake.job_features
+  lake.matches: lake.matches
+  lake.run_manifest: lake.run_manifest
+  prismalake.matches: prismalake.matches
+  prismalake.published_runs: prismalake.published_runs
+  prismalake.latest_matches: prismalake.latest_matches
+ingestion:
+  lookback_seconds: 300
+  safety_lag_seconds: 60
+scale:
+  factor: 1
+  synthetic_direct_to_lake: false
+features:
+  model_name: sentence-transformers/all-MiniLM-L6-v2
+  embedding_dimensions: 384
+  model_path: ${PRISMALAKE_MODEL_PATH:-}
+matching:
+  top_k: 50
+  # Scoring formula, weights and uncertainty method belong to Member 2.
+  weights: null
+inputs:
+  # Persist actual table -> snapshot IDs with each run's resolved config.
+  snapshots: {}

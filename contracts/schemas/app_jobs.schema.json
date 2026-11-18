@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/app.jobs",
+  "title": "app.jobs",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "job_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string",
+      "x-spark-type": "STRING"
+    },
+    "required_skills_text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-spark-type": "STRING"
+    },
+    "experience_required": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0
+    },
+    "category": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-spark-type": "STRING"
+    },
+    "updated_at": {
+      "type": "string",
+      "x-spark-type": "TIMESTAMP",
+      "format": "date-time"
+    },
+    "is_deleted": {
+      "type": "boolean",
+      "x-spark-type": "BOOLEAN"
+    }
+  },
+  "required": [
+    "job_id",
+    "title",
+    "description",
+    "required_skills_text",
+    "experience_required",
+    "category",
+    "updated_at",
+    "is_deleted"
+  ],
+  "x-primary-key": [
+    "job_id"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}

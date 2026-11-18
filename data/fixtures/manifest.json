@@ -1,0 +1,73 @@
+{
+  "fixture_version": 1,
+  "run_id": "fixture-v1",
+  "provenance": "Entirely synthetic; scores and embeddings are interface examples, not model or benchmark results.",
+  "tables": {
+    "app.candidates": {
+      "file": "app_candidates.jsonl",
+      "rows": 200,
+      "sha256": "8e8cd6c0aac0bc5e8050d470412a205411e4e4efc66ebd99fdeddce36c58f1c6",
+      "seed_by_default": true
+    },
+    "app.jobs": {
+      "file": "app_jobs.jsonl",
+      "rows": 50,
+      "sha256": "afcebb41108395ab72d793e839ed3b3b3a5564fd3eb526b6fc4805e20adf2ab5",
+      "seed_by_default": true
+    },
+    "lake.candidates": {
+      "file": "lake_candidates.jsonl",
+      "rows": 200,
+      "sha256": "bf3efa8d149d886b69ec99f406a761be154846d36e065a610c34d037d893bb99",
+      "seed_by_default": true
+    },
+    "lake.jobs": {
+      "file": "lake_jobs.jsonl",
+      "rows": 50,
+      "sha256": "31d6f508bd08e0855cbe59b98bd758630edf891332073f750e733040c553fe2c",
+      "seed_by_default": true
+    },
+    "lake.ingestion_state": {
+      "file": "lake_ingestion_state.jsonl",
+      "rows": 2,
+      "sha256": "e0270dfc30438642598880f68613b48851502413ba2a2985731950cde53bb76d",
+      "seed_by_default": true
+    },
+    "lake.candidate_features": {
+      "file": "lake_candidate_features.jsonl",
+      "rows": 200,
+      "sha256": "80f5cb42673f4a9330a8160e279f379f7a6a276ba9718036cb6be05bfcab4ab0",
+      "seed_by_default": true
+    },
+    "lake.job_features": {
+      "file": "lake_job_features.jsonl",
+      "rows": 50,
+      "sha256": "e566aaf69079f7c495e9ee83c74fd67d930df90cf0e33235a838243a20ee9ebd",
+      "seed_by_default": true
+    },
+    "lake.matches": {
+      "file": "lake_matches.jsonl",
+      "rows": 675,
+      "sha256": "f3f9dff08b370ece2608a4b6d77ab65556dd6e9645a0055bdf8e4e9ab95204b6",
+      "seed_by_default": true
+    },
+    "prismalake.matches": {
+      "file": "prismalake_matches.jsonl",
+      "rows": 225,
+      "sha256": "abfa36cf855176f71fde2e63a40df7b07d673dae9fcfa006a3d36ebcdb1b64b1",
+      "seed_by_default": true
+    },
+    "prismalake.published_runs": {
+      "file": "prismalake_published_runs.jsonl",
+      "rows": 1,
+      "sha256": "e0d7ec822340d812aaf1dee0babe6895af36d55c6d321990822544f307fdd91e",
+      "seed_by_default": true
+    },
+    "lake.run_manifest": {
+      "file": "lake_run_manifest.jsonl",
+      "rows": 1,
+      "sha256": "10cb043a232a8dd36fe9bb7d400efce1b4786345e53d8bfd9eb725a694ef671e",
+      "seed_by_default": false
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/lake.matches",
+  "title": "lake.matches",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "job_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "candidate_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "matcher": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "lsh",
+        "keyword",
+        "exact"
+      ]
+    },
+    "semantic_score": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "skill_score": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "experience_score": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "final_score": {
+      "type": "number",
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "score_low": {
+      "type": "number",
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "score_high": {
+      "type": "number",
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "rank": {
+      "type": "integer",
+      "x-spark-type": "INT",
+      "minimum": 1,
+      "maximum": 50
+    },
+    "computed_at": {
+      "type": "string",
+      "x-spark-type": "TIMESTAMP",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "run_id",
+    "job_id",
+    "candidate_id",
+    "matcher",
+    "semantic_score",
+    "skill_score",
+    "experience_score",
+    "final_score",
+    "score_low",
+    "score_high",
+    "rank",
+    "computed_at"
+  ],
+  "x-primary-key": [
+    "run_id",
+    "job_id",
+    "candidate_id",
+    "matcher"
+  ],
+  "x-unique-keys": [
+    [
+      "run_id",
+      "job_id",
+      "matcher",
+      "rank"
+    ]
+  ],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}
