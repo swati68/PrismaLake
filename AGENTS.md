@@ -188,9 +188,14 @@ words over abbreviations unless universally understood (`url`, `id`, `sql`,
 synonym for the same operation.
 
 Ruff is the linter and formatter, configured in `pyproject.toml` and run by
-CI. Before committing run `ruff format .` and `ruff check .` (in the
-container: `pl-python -m ruff ...`). Fix findings rather than adding ignores;
-a necessary `# noqa: <code>` carries a reason.
+CI. The container mounts the repository read-only, so run the checks there
+exactly as CI does: `docker compose exec -T spark pl-python -m ruff check
+--no-cache .` and `docker compose exec -T spark pl-python -m ruff format
+--check --no-cache .`. Apply formatting and fixes on the host with the version
+pinned in `requirements.lock` (`ruff==0.8.6`), for example `pipx run
+ruff==0.8.6 format .`; other versions may format differently and fail CI. Fix
+findings rather than adding ignores; a necessary `# noqa: <code>` carries a
+reason.
 
 ## Development, security and integration
 

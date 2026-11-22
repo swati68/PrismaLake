@@ -23,8 +23,8 @@ Owner: **Member 3**. Serve lake-computed rankings as ordinary PostgreSQL results
   Still open: staging table name, publisher lock, digest computation at scale,
   deletion recheck at publication (with Members 1 and 2), empty-run policy,
   refresh interval, recompute scope (whether a new `run_id` reruns every stage)
-  and the other open items in the run lifecycle. Keep the latest view valid and avoid exposing partial
-  results; do not rebuild scoring here.
+  and the other open items in the run lifecycle. Keep the latest view valid and
+  avoid exposing partial results; do not rebuild scoring here.
 - Depend on `common/`, config, and `contracts/`; no imports from matching code.
   Write credentials are scoped to `prismalake`; do not alter `app` source tables
   or lake features. Coordinate shared helper changes with Member 1.

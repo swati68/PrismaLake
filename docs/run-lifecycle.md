@@ -16,7 +16,7 @@ Every statement of behavior carries one of these tags:
 | Tag | Meaning |
 | --- | --- |
 | *[PLAN]* | Fixed by the approved PLAN; owner discretion cannot remove it |
-| *[Decided (Member N)]* | Finalized by Member N in ASSUMPTIONS.md or by this change |
+| *[Decided (Member N)]* | Finalized by Member N in ASSUMPTIONS.md or in this document |
 | *[Proposed — confirm with X]* | A current proposal or development default; not binding until X agrees |
 | *[Open (X)]* | No proposal adopted; X decides, coordinating with the named members |
 
@@ -319,8 +319,9 @@ every match column, the `(job_id, run_id, rank)` index and `latest_matches`.
    the application never reads.
 6. In one PostgreSQL transaction: take a lock that serializes publishers, then
    repeat the step 4 check under the lock, insert the staged rows into
-   `prismalake.matches`, insert the `published_runs` row, clear the staging rows
-   and commit. `latest_matches` switches to r atomically at commit; readers see
+   `prismalake.matches`, insert the `published_runs` row (its `published_at` is
+   the publication time taken after the lock is acquired), clear the staging
+   rows and commit. `latest_matches` switches to r atomically at commit; readers see
    either the previous run or all of r, never a partial run. If the re-check
    under the lock finds r already published, the transaction rolls back and the
    flow goes to step 7: a same digest is the no-op path (`SUCCEEDED`), a
@@ -347,7 +348,7 @@ exactly its five current fields:
 | Field | Purpose |
 | --- | --- |
 | `run_id` | Identity of the published run and join key to `prismalake.matches` and `lake.run_manifest` |
-| `published_at` | UTC commit time; orders runs to select the latest |
+| `published_at` | UTC publication time, taken after the publisher lock is acquired; orders runs to select the latest |
 | `row_count` | Completeness check of what was published; input to B5 and the report |
 | `input_snapshot_id` | Lineage to the `lake.matches` Iceberg snapshot that was published |
 | `content_sha256` | Digest of the published rows; distinguishes a harmless retry from conflicting content |
@@ -358,11 +359,17 @@ exactly its five current fields:
   it) and a status filter in the view.
 - **Immutable and retained.** A published run is never modified or deleted, and
   earlier runs stay in `prismalake.matches`. A recomputation uses a new
-  `run_id`.
+  `run_id`. This is publisher policy: database privileges make only the
+  `published_runs` ledger append-only (`infrastructure/init-postgres.sh`
+  revokes UPDATE, DELETE and TRUNCATE on the ledger only), and the serving
+  writer still holds UPDATE and DELETE on `prismalake.matches`.
 - **Retry semantics.** Republishing a run with the same digest is a no-op;
   different content under an already published `run_id` is rejected.
 - **Latest.** The latest run is the one with the highest
   `(published_at, run_id)`, as the current view definition orders it.
+  `published_at` is the publication time read inside the locked transaction
+  with PostgreSQL `clock_timestamp()`, not the transaction-start `now()`, so a
+  later-committing run cannot carry an earlier timestamp.
 
 ### Open publication items
 
