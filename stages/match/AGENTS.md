@@ -11,6 +11,10 @@ Owner: **Member 2 — Sanjana Chaudhary**. Match candidates to jobs at scale and
 - Output: `lake.matches` with run/job/candidate identifiers, matcher label,
   semantic/skill/experience/final scores, `score_low`, `score_high`, `rank`, and
   `computed_at`; stage timing/counts in `lake.run_manifest`.
+- `lake.matches` is partitioned by `(run_id, matcher)`; filter each write's
+  target by literal `run_id` and `matcher` so Iceberg conflict checks stay
+  scoped to the slice. Pass `matcher=` to `common.run_logging.log_run` for
+  every match event.
 - Produce top 50 per job; scores are 0–1, timestamps UTC, deleted records never
   match. Scoring weights come from config. Document the formula, missing-feature
   handling, and uncertainty-range method. Location is omitted from the MVP.

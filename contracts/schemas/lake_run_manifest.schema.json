@@ -21,6 +21,19 @@
         "analyze"
       ]
     },
+    "matcher": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-spark-type": "STRING",
+      "enum": [
+        "lsh",
+        "keyword",
+        "exact",
+        null
+      ]
+    },
     "started_at": {
       "type": "string",
       "x-spark-type": "TIMESTAMP",
@@ -66,6 +79,7 @@
   "required": [
     "run_id",
     "stage",
+    "matcher",
     "started_at",
     "finished_at",
     "input_snapshot_id",
@@ -73,6 +87,34 @@
     "rows_out",
     "num_executors",
     "status"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "stage": {
+            "const": "match"
+          }
+        },
+        "required": [
+          "stage"
+        ]
+      },
+      "then": {
+        "properties": {
+          "matcher": {
+            "type": "string"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "matcher": {
+            "type": "null"
+          }
+        }
+      }
+    }
   ],
   "x-primary-key": [
     "run_id",

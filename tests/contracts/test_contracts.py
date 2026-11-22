@@ -71,3 +71,30 @@ def test_serving_preserves_uncertainty_and_only_accepts_lsh():
     row = fixture_data()["prismalake.matches"][0]
     with pytest.raises(ValidationError):
         validate_row("prismalake.matches", {**row, "matcher": "keyword"})
+
+
+def test_manifest_matcher_is_required_exactly_for_match_events():
+    from scripts.generate_fixtures import fixture_data
+
+    row = fixture_data()["lake.run_manifest"][0]
+    assert row["stage"] == "match"
+    validate_row("lake.run_manifest", {**row, "matcher": "lsh"})
+    validate_row("lake.run_manifest", {**row, "stage": "ingest", "matcher": None})
+    for mutation in [
+        {"matcher": None},
+        {"matcher": "invented"},
+        {"stage": "ingest", "matcher": "lsh"},
+    ]:
+        with pytest.raises(ValidationError):
+            validate_row("lake.run_manifest", {**row, **mutation})
+
+
+def test_lake_matches_partitions_by_matcher_slice():
+    assert schema("lake.matches")["x-partition-by"] == ["run_id", "matcher"]
+    assert "PARTITIONED BY (run_id, matcher)" in render()["iceberg.sql"]
+
+
+def test_manifest_matcher_enum_tracks_lake_matches_enum():
+    manifest = schema("lake.run_manifest")["properties"]["matcher"]["enum"]
+    matches = schema("lake.matches")["properties"]["matcher"]["enum"]
+    assert manifest == [*matches, None]

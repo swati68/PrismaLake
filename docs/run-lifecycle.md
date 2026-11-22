@@ -188,10 +188,15 @@ Rule: each matcher task writes only its own `(run_id, matcher)` slice of
 `lake.matches` and appends its own manifest event. Iceberg commits are
 optimistic: concurrent commits to disjoint slices retry against the new table
 metadata rather than overwrite each other. *[Proposed — confirm with Members 1
-and 2]* Whether `lake.matches` (currently unpartitioned, write mode `merge`)
-needs partitioning or a slice-scoped overwrite so that concurrent writers do not
-fail Iceberg conflict validation, and how the HadoopCatalog commit behaves under
-concurrency on HDFS, must be verified on Dataproc. *[Open (Members 1 and 2)]*
+and 2]* `lake.matches` is partitioned by `(run_id, matcher)`, so each task's
+slice is its own partition. *[Decided (Member 3)]* Iceberg scopes MERGE and
+overwrite conflict validation by the write's conflict-detection filter, not by
+the partition spec: the partitioning lets validation be scoped to one slice
+only when the write filters the target by literal `run_id` and `matcher`
+predicates, for example in the MERGE condition or through a partition-scoped
+overwrite. Write mode `merge` and the write method stay with Member 2.
+HadoopCatalog commits rely on an atomic rename, which HDFS provides, but their
+behavior under concurrent writers is unverified on Dataproc. *[Open (Member 1)]*
 
 How a task selects its matcher is *[Open (Member 2)]*. The PLAN CLI is exactly
 `--config` and `--run-id`; options include an optional extra CLI flag or a
@@ -272,9 +277,10 @@ per-matcher config overlay. Until decided, no flag or config key exists.
   *[Proposed — confirm with Members 1 and 2]*
 - **Manifest event:** `stage = 'match'`, one per matcher task,
   `input_snapshot_id` the `candidate_features` snapshot. *[Proposed — confirm
-  with all stage owners]* The manifest has no `matcher` column, so the three
-  events of one run differ only by `started_at`; how B3/B4 attribute timing to a
-  matcher is *[Open (Members 1 and 2)]*.
+  with all stage owners]* Each event sets `matcher` to its strategy, which
+  `log_run(..., matcher=...)` requires for `match` and forbids elsewhere, so
+  B3/B4 attribute timing per matcher. *[Decided (Member 3)]* `matcher` is an
+  additive extension of the PLAN Section 5 `run_manifest` field list.
 
 ### 5.4 Publish (Member 3)
 
@@ -399,7 +405,7 @@ exactly its five current fields:
 | Features | Before the feature commit | No new rows for r | Rerun writes the outputs *[Proposed — confirm with Member 2]* |
 | Features | After commit, before manifest append | Rows for r, no event | Rerun must not duplicate rows; method *[Open (Member 2)]* |
 | Match | One matcher task fails | Other slices intact | Rerun that task only; it replaces its own slice *[Proposed — confirm with Members 1 and 2]* |
-| Match | Concurrent commit conflict | Losing commit not applied | Iceberg retries the commit or the task reruns *[Open (Members 1 and 2)]* |
+| Match | Concurrent commit conflict | Losing commit not applied | Iceberg retries the commit or the task reruns; HDFS concurrency unverified *[Open (Member 1)]* |
 | Publish | Audit fails | Nothing in PostgreSQL; `FAILED` event | Nothing was published *[Decided (Member 3)]*; fix upstream and rerun, under r or a new `run_id` per the immutable-run convention *[Proposed — confirm with all stage owners]* |
 | Publish | JDBC staging write fails | Partial staging rows, invisible to the app | Rerun restages; cleanup method *[Open (Member 3)]* |
 | Publish | Transaction fails or aborts | PostgreSQL rolls back; previous run still latest | Rerun from step 4 *[Decided (Member 3)]* |
@@ -414,14 +420,16 @@ exactly its five current fields:
 | --- | --- |
 | How a match task selects its matcher: extra CLI flag or per-matcher config overlay | Member 2 |
 | Confirm three matcher tasks and the one-slice-per-task write rule | Members 2 and 1 |
-| Partitioning or slice-scoped overwrite of `lake.matches` for concurrent writers; HadoopCatalog concurrency on HDFS | Members 1 and 2 |
-| Attributing the three `match` manifest events to matchers without a `matcher` column | Members 1 and 2 |
+| Resolved: `lake.matches` partitioned by `(run_id, matcher)`; manifest `matcher` column attributes match events | Member 3 (decided) |
+| Whether matcher-slice writes filter the target by literal `run_id` and `matcher` so conflict validation stays scoped | Member 2 |
+| HadoopCatalog concurrent commits on HDFS (atomic rename relied on, unverified on Dataproc) | Member 1 |
 | Exact-matcher sample definition and size for B4 | Member 2 |
 | `run_id` format and generation; schedule interval, retries and backfills | Member 1 |
 | Whether a new `run_id` reruns all stages or reuses upstream outputs | Members 1, 2 and 3 |
 | Features: incremental versus full recomputation; features for deleted records | Member 2 |
 | Snapshot pinning and table-based metadata access for matching | Members 1 and 2, with Member 3 |
 | Manifest status vocabulary, attempt identity and `input_snapshot_id` meaning | All members |
+| Include `matcher` in the manifest attempt identity, now `(run_id, stage, started_at)` | All members |
 | Staging table, publisher lock, scalable digest | Member 3 |
 | Deletion re-check at publication and post-publication visibility | Member 3 with Members 1 and 2 |
 | Empty-run policy and refresh interval | Member 3 with Member 1 |

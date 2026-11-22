@@ -114,6 +114,9 @@
       "rank"
     ]
   ],
-  "x-partition-by": [],
+  "x-partition-by": [
+    "run_id",
+    "matcher"
+  ],
   "x-write-mode": "merge"
 }

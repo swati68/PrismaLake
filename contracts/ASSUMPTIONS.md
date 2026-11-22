@@ -145,6 +145,7 @@ freeze. Preserve the baseline until a coordinated change is agreed.
 | --- | --- |
 | Feature key `(run_id, id)`; `id` references the corresponding raw source ID | Members 1 and 2; Member 3 where analysis consumes the convention |
 | Match key `(run_id, job_id, candidate_id, matcher)` and unique `(run_id, job_id, matcher, rank)` | Members 2 and 3; Member 1 updates shared schema/test tooling |
+| `lake.matches` partitioned by `(run_id, matcher)`, one slice per matcher task | Decided by Member 3 as foundation work; Member 2 owns the write method within it |
 | Top-50 interpreted per matcher; contiguous 1-based ranks; descending score, candidate-ID tie break, no padding | Member 2 proposes ranking behavior; Member 3 confirms consumer interpretation |
 | Feature/score nullability, empty skills, unit-vector tolerance of 1e-6, and score bounds containing final score | Member 2, with Member 3 for publishing/analysis consumers |
 | Table-based access to raw experience/deletion metadata for matching | Members 1 and 2, plus Member 3 for publication freshness |
@@ -246,7 +247,29 @@ not finalized here. No findings, portraits or chart implementation exist yet.
 
 The current `common.run_logging.log_run` implementation appends one observed
 terminal event, `SUCCEEDED` or `FAILED`, per attempt. `(run_id, stage, started_at)`
-is the proposed attempt identity. Counts are nonnegative and finish cannot
+is the proposed attempt identity.
+
+`lake.run_manifest` has a nullable `matcher` column (`lsh`, `keyword` or
+`exact`), required for `stage = 'match'` and null for every other stage. It is
+an additive extension of the PLAN Section 5 `run_manifest` field list. The
+schema rejects any other combination, and `log_run` rejects an invalid
+stage/matcher combination before the attempt starts, so no `FAILED` manifest
+event is written for it. `lake.matches` is partitioned by `(run_id, matcher)`,
+so each matcher task's slice is its own partition. Member 3 decided both as
+foundation work so B4 can attribute runtime per matcher. Iceberg scopes MERGE
+and overwrite conflict validation by the write's conflict-detection filter, not
+the partition spec, so validation is scoped to one slice only when the write
+filters the target by literal `run_id` and `matcher` predicates (in the MERGE
+condition, or a partition-scoped overwrite). Member 2 still owns the write
+method (`x-write-mode` and keys are unchanged) and must pass `matcher=` to
+`log_run` for every match event. The attempt identity stays
+`(run_id, stage, started_at)`; whether to include `matcher` in it is an open
+shared convention for all owners. The
+lake DDL is `CREATE TABLE IF NOT EXISTS` (`common.tables.initialize_lake`), so
+it never evolves an existing table: a local warehouse created before this
+change keeps an unpartitioned `lake.matches` and a manifest without `matcher`,
+and appends then fail. Recreate those two tables, or the disposable warehouse
+volume, before running against it. Counts are nonnegative and finish cannot
 precede start. Local `num_executors=1` represents the local execution process;
 cluster allocation/dynamic-executor accounting must be verified and agreed.
 

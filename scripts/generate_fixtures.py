@@ -130,11 +130,12 @@ def fixture_data() -> dict[str, list[dict]]:
             {
                 "run_id": "fixture-example-not-a-measurement",
                 "stage": "match",
+                "matcher": "lsh",
                 "started_at": STAMP,
                 "finished_at": STAMP,
                 "input_snapshot_id": None,
                 "rows_in": 250,
-                "rows_out": len(matches),
+                "rows_out": len(serving),
                 "num_executors": 1,
                 "status": "SUCCEEDED",
             }

@@ -61,9 +61,13 @@ def test_all_lake_table_columns_and_fixture_counts(spark, config, loaded_fixture
         assert frame.schema == spark_schema(logical)
         if logical != "lake.run_manifest":
             assert frame.count() == len(rows)
-    for logical in ("lake.candidates", "lake.jobs"):
+    for logical, fields in [
+        ("lake.candidates", ["category"]),
+        ("lake.jobs", ["category"]),
+        ("lake.matches", ["run_id", "matcher"]),
+    ]:
         partitions = spark.table(f"{table_name(config, logical)}.partitions")
-        assert partitions.schema["partition"].dataType.fieldNames() == ["category"]
+        assert partitions.schema["partition"].dataType.fieldNames() == fields
 
 
 def test_local_fixture_lake_replacement_is_idempotent(spark, config, loaded_fixtures):
@@ -98,7 +102,13 @@ def test_append_only_manifest_records_success_failure_and_retry(spark, config, l
     with pytest.raises(RuntimeError, match="deliberate"):
         with log_run(spark, config, run, "ingest", input_snapshot_id=snapshot):
             raise RuntimeError("deliberate test failure")
+    with log_run(spark, config, run, "match", matcher="lsh"):
+        pass
     rows = read_table(spark, config, "lake.run_manifest").where(f"run_id='{run}'").collect()
-    assert len(rows) == 2
-    assert {row.status for row in rows} == {"SUCCEEDED", "FAILED"}
-    assert len({row.started_at for row in rows}) == 2
+    assert len(rows) == 3
+    assert {(row.stage, row.matcher, row.status) for row in rows} == {
+        ("ingest", None, "SUCCEEDED"),
+        ("ingest", None, "FAILED"),
+        ("match", "lsh", "SUCCEEDED"),
+    }
+    assert len({row.started_at for row in rows}) == 3

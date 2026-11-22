@@ -77,11 +77,13 @@ CREATE TABLE IF NOT EXISTS {{lake.matches}} (
     rank INT NOT NULL,
     computed_at TIMESTAMP NOT NULL
 ) USING iceberg
+PARTITIONED BY (run_id, matcher)
 TBLPROPERTIES ('format-version'='2');
 
 CREATE TABLE IF NOT EXISTS {{lake.run_manifest}} (
     run_id STRING NOT NULL,
     stage STRING NOT NULL,
+    matcher STRING,
     started_at TIMESTAMP NOT NULL,
     finished_at TIMESTAMP NOT NULL,
     input_snapshot_id BIGINT,
