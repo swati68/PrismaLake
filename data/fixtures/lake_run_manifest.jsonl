@@ -1,1 +1,1 @@
-{"run_id":"fixture-example-not-a-measurement","stage":"match","started_at":"2026-11-18T00:00:00Z","finished_at":"2026-11-18T00:00:00Z","input_snapshot_id":null,"rows_in":250,"rows_out":675,"num_executors":1,"status":"SUCCEEDED"}
+{"run_id":"fixture-example-not-a-measurement","stage":"match","matcher":"lsh","started_at":"2026-11-18T00:00:00Z","finished_at":"2026-11-18T00:00:00Z","input_snapshot_id":null,"rows_in":250,"rows_out":225,"num_executors":1,"status":"SUCCEEDED"}
