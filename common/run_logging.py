@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from common.contracts import spark_rows, spark_schema
 from common.tables import append_rows
@@ -18,7 +18,7 @@ class RunMetrics:
 
 @contextmanager
 def log_run(spark, config: dict, run_id: str, stage: str, *, input_snapshot_id=None):
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     metrics = RunMetrics()
     failure = None
     try:
@@ -28,15 +28,20 @@ def log_run(spark, config: dict, run_id: str, stage: str, *, input_snapshot_id=N
         raise
     finally:
         row = {
-            "run_id": run_id, "stage": stage, "started_at": started.isoformat(),
-            "finished_at": datetime.now(timezone.utc).isoformat(),
+            "run_id": run_id,
+            "stage": stage,
+            "started_at": started.isoformat(),
+            "finished_at": datetime.now(UTC).isoformat(),
             "input_snapshot_id": input_snapshot_id,
-            "rows_in": metrics.rows_in, "rows_out": metrics.rows_out,
+            "rows_in": metrics.rows_in,
+            "rows_out": metrics.rows_out,
             "num_executors": int(config["spark"]["num_executors"]),
             "status": "FAILED" if failure else "SUCCEEDED",
         }
         try:
-            frame = spark.createDataFrame(spark_rows("lake.run_manifest", [row]), spark_schema("lake.run_manifest"))
+            frame = spark.createDataFrame(
+                spark_rows("lake.run_manifest", [row]), spark_schema("lake.run_manifest")
+            )
             append_rows(frame, config, "lake.run_manifest")
         except Exception as logging_error:
             if failure is None:

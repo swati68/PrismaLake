@@ -75,7 +75,9 @@ def load_config(path: str | Path, overlays=(), *, environ=None) -> dict:
     for overlay in overlays:
         content = merge(content, _read(Path(overlay)))
     config = _expand(content, os.environ if environ is None else environ)
-    config["postgres"] = {role: value for role, value in config["postgres"].items() if value is not None}
+    config["postgres"] = {
+        role: value for role, value in config["postgres"].items() if value is not None
+    }
     if config.get("version") != 1:
         raise ValueError("Unsupported configuration version")
     if config.get("environment") not in {"local", "dataproc", "supabase"}:
@@ -92,8 +94,10 @@ def load_config(path: str | Path, overlays=(), *, environ=None) -> dict:
     for logical, physical in config["tables"].items():
         identifier(logical)
         identifier(physical)
-    for role, settings in config["postgres"].items():
-        if "@" in settings["jdbc_url"] or re.search(r"(?i)[?&](user|password)=", settings["jdbc_url"]):
+    for _role, settings in config["postgres"].items():
+        if "@" in settings["jdbc_url"] or re.search(
+            r"(?i)[?&](user|password)=", settings["jdbc_url"]
+        ):
             raise ValueError("Keep JDBC credentials in separate configuration fields")
         if settings["sslmode"] not in {"disable", "require", "verify-ca", "verify-full"}:
             raise ValueError("Invalid PostgreSQL sslmode")

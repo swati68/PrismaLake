@@ -18,8 +18,7 @@ def test_spark_initialization_jdbc_and_distributed_arrow(spark, config, loaded_f
     assert read_table(spark, config, "prismalake.matches").count() >= 225
 
     def echo_batches(batches):
-        for batch in batches:
-            yield batch
+        yield from batches
 
     assert spark.range(10).mapInPandas(echo_batches, "id long").count() == 10
 
@@ -27,15 +26,27 @@ def test_spark_initialization_jdbc_and_distributed_arrow(spark, config, loaded_f
 def test_iceberg_create_write_read_merge_and_snapshot(spark, config):
     name = f"{config['catalog']['name']}.{config['catalog']['namespace']}.smoke_{uuid4().hex}"
     try:
-        spark.sql(f"CREATE TABLE {name} (id BIGINT NOT NULL, value STRING) USING iceberg TBLPROPERTIES ('format-version'='2')")
+        spark.sql(
+            f"CREATE TABLE {name} (id BIGINT NOT NULL, value STRING) USING iceberg TBLPROPERTIES ('format-version'='2')"
+        )
         spark.sql(f"INSERT INTO {name} VALUES (1, 'before')")
         before = spark.sql(f"SELECT snapshot_id FROM {name}.snapshots").first()[0]
-        spark.sql(f"MERGE INTO {name} t USING (SELECT 1L AS id, 'after' AS value) s ON t.id=s.id WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *")
+        spark.sql(
+            f"MERGE INTO {name} t USING (SELECT 1L AS id, 'after' AS value) s ON t.id=s.id WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *"
+        )
         assert spark.table(name).first()["value"] == "after"
-        assert spark.read.option("snapshot-id", str(before)).format("iceberg").load(name).first()["value"] == "before"
+        assert (
+            spark.read.option("snapshot-id", str(before))
+            .format("iceberg")
+            .load(name)
+            .first()["value"]
+            == "before"
+        )
         probe = {**config, "tables": {**config["tables"], "lake.smoke": name.split(".", 1)[1]}}
         assert current_snapshot_id(spark, probe, "lake.smoke") != before
-        spark.sql(f"CALL {config['catalog']['name']}.system.rollback_to_snapshot(table => '{name.split('.', 1)[1]}', snapshot_id => {before})")
+        spark.sql(
+            f"CALL {config['catalog']['name']}.system.rollback_to_snapshot(table => '{name.split('.', 1)[1]}', snapshot_id => {before})"
+        )
         assert current_snapshot_id(spark, probe, "lake.smoke") == before
         assert spark.table(name).first()["value"] == "before"
     finally:
@@ -56,11 +67,16 @@ def test_all_lake_table_columns_and_fixture_counts(spark, config, loaded_fixture
 
 
 def test_local_fixture_lake_replacement_is_idempotent(spark, config, loaded_fixtures):
-    before = {table: read_table(spark, config, table).count() for table in ("lake.candidates", "lake.matches")}
+    before = {
+        table: read_table(spark, config, table).count()
+        for table in ("lake.candidates", "lake.matches")
+    }
     seed_lake(spark, config, loaded_fixtures)
     assert before == {table: read_table(spark, config, table).count() for table in before}
     with pytest.raises(ValueError, match="Append-only"):
-        replace_fixture_table(spark.table(table_name(config, "lake.run_manifest")), config, "lake.run_manifest")
+        replace_fixture_table(
+            spark.table(table_name(config, "lake.run_manifest")), config, "lake.run_manifest"
+        )
 
 
 def test_matching_can_join_metadata_without_stage_imports(spark, config, loaded_fixtures):

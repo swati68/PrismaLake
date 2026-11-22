@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -26,7 +26,7 @@ def utc(value: str) -> datetime:
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if parsed.tzinfo is None or parsed.utcoffset().total_seconds() != 0:
         raise ValueError("Timestamps must explicitly use UTC")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def validate_row(table: str, row: dict) -> None:
@@ -55,7 +55,7 @@ def validate_rows(table: str, rows: list[dict]) -> None:
     seen = [set() for _ in keys]
     for row in rows:
         validate_row(table, row)
-        for key, found in zip(keys, seen):
+        for key, found in zip(keys, seen, strict=True):
             value = tuple(row[name] for name in key)
             if value in found:
                 raise ValueError(f"Duplicate {table} key: {key}")
@@ -79,16 +79,23 @@ def read_jsonl(path: str | Path) -> list[dict]:
 def spark_schema(table: str):
     from pyspark.sql.types import StructField, StructType, _parse_datatype_string
 
-    return StructType([
-        StructField(name, _parse_datatype_string(spec["x-spark-type"]), "null" in spec["type"])
-        for name, spec in schema(table)["properties"].items()
-    ])
+    return StructType(
+        [
+            StructField(name, _parse_datatype_string(spec["x-spark-type"]), "null" in spec["type"])
+            for name, spec in schema(table)["properties"].items()
+        ]
+    )
 
 
 def spark_rows(table: str, rows: list[dict]) -> list[tuple]:
     definition = schema(table)
     validate_rows(table, rows)
-    return [tuple(
-        utc(row[name]) if spec.get("format") == "date-time" and row[name] is not None else row[name]
-        for name, spec in definition["properties"].items()
-    ) for row in rows]
+    return [
+        tuple(
+            utc(row[name])
+            if spec.get("format") == "date-time" and row[name] is not None
+            else row[name]
+            for name, spec in definition["properties"].items()
+        )
+        for row in rows
+    ]

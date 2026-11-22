@@ -12,7 +12,9 @@ def initialize_lake(spark, config: dict) -> None:
     for logical in sorted(config["tables"], key=len, reverse=True):
         if logical.startswith("lake."):
             sql = sql.replace("{{" + logical + "}}", table_name(config, logical))
-    sql = sql.replace("{{namespace}}", f"{config['catalog']['name']}.{config['catalog']['namespace']}")
+    sql = sql.replace(
+        "{{namespace}}", f"{config['catalog']['name']}.{config['catalog']['namespace']}"
+    )
     if "{{" in sql:
         raise ValueError("Unresolved DDL table mapping")
     for statement in sql.split(";"):
@@ -52,7 +54,6 @@ def replace_fixture_table(dataframe, config: dict, logical: str) -> None:
 
 def current_snapshot_id(spark, config: dict, logical: str) -> int | None:
     rows = spark.sql(
-        f"SELECT snapshot_id FROM {table_name(config, logical)}.refs "
-        "WHERE name = 'main'"
+        f"SELECT snapshot_id FROM {table_name(config, logical)}.refs " "WHERE name = 'main'"
     ).collect()
     return rows[0][0] if rows else None
