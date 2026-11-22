@@ -21,7 +21,7 @@ in `requirements.lock` and rebuild rather than changing running containers.
 | PostgreSQL | `connect(config, role='source')`, `jdbc_options(config, role)`; `serving` for results, `bootstrap` for local setup only |
 | Contracts | `schema(table)`, `validate_row`, `validate_rows`, `spark_schema`, `spark_rows` |
 | Lake I/O | `initialize_lake`, `read_table(..., snapshot_id=...)`, `append_rows`, `current_snapshot_id` |
-| Run logging | `with log_run(spark, config, run_id, stage, input_snapshot_id=...) as metrics:`; set observed row counts |
+| Run logging | `with log_run(spark, config, run_id, stage, input_snapshot_id=..., matcher=...) as metrics:`; `matcher` required for match events, omitted otherwise; set observed row counts |
 | Watermarks | `replay_window(watermark, upper, lookback_seconds)`: validation only, not ingestion |
 
 `replace_fixture_table` is local test setup and rejects append-only tables.

@@ -250,12 +250,21 @@ terminal event, `SUCCEEDED` or `FAILED`, per attempt. `(run_id, stage, started_a
 is the proposed attempt identity.
 
 `lake.run_manifest` has a nullable `matcher` column (`lsh`, `keyword` or
-`exact`), required for `stage = 'match'` and null for every other stage; the
-schema and `log_run` both reject any other combination. `lake.matches` is
-partitioned by `(run_id, matcher)`, so each matcher task's slice is its own
-partition. Member 3 decided both as foundation work so B4 can attribute runtime
-per matcher. Member 2 still owns the write method (`x-write-mode` and keys are
-unchanged) and must pass `matcher=` to `log_run` for every match event. The
+`exact`), required for `stage = 'match'` and null for every other stage. It is
+an additive extension of the PLAN Section 5 `run_manifest` field list. The
+schema rejects any other combination, and `log_run` rejects an invalid
+stage/matcher combination before the attempt starts, so no `FAILED` manifest
+event is written for it. `lake.matches` is partitioned by `(run_id, matcher)`,
+so each matcher task's slice is its own partition. Member 3 decided both as
+foundation work so B4 can attribute runtime per matcher. Iceberg scopes MERGE
+and overwrite conflict validation by the write's conflict-detection filter, not
+the partition spec, so validation is scoped to one slice only when the write
+filters the target by literal `run_id` and `matcher` predicates (in the MERGE
+condition, or a partition-scoped overwrite). Member 2 still owns the write
+method (`x-write-mode` and keys are unchanged) and must pass `matcher=` to
+`log_run` for every match event. The attempt identity stays
+`(run_id, stage, started_at)`; whether to include `matcher` in it is an open
+shared convention for all owners. The
 lake DDL is `CREATE TABLE IF NOT EXISTS` (`common.tables.initialize_lake`), so
 it never evolves an existing table: a local warehouse created before this
 change keeps an unpartitioned `lake.matches` and a manifest without `matcher`,

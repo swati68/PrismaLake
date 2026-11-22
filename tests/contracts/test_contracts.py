@@ -92,3 +92,9 @@ def test_manifest_matcher_is_required_exactly_for_match_events():
 def test_lake_matches_partitions_by_matcher_slice():
     assert schema("lake.matches")["x-partition-by"] == ["run_id", "matcher"]
     assert "PARTITIONED BY (run_id, matcher)" in render()["iceberg.sql"]
+
+
+def test_manifest_matcher_enum_tracks_lake_matches_enum():
+    manifest = schema("lake.run_manifest")["properties"]["matcher"]["enum"]
+    matches = schema("lake.matches")["properties"]["matcher"]["enum"]
+    assert manifest == [*matches, None]
