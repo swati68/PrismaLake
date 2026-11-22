@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import psycopg
 import pytest
@@ -81,7 +81,7 @@ def test_seed_rerun_and_latest_successful_view(config, loaded_fixtures):
     with connect(config, "bootstrap") as connection:
         connection.execute(
             "INSERT INTO prismalake.published_runs VALUES (%s,%s,NULL,0,%s)",
-            ("integration-empty-run", datetime(2099, 1, 1, tzinfo=timezone.utc), "0" * 64),
+            ("integration-empty-run", datetime(2099, 1, 1, tzinfo=UTC), "0" * 64),
         )
         assert (
             connection.execute("SELECT count(*) FROM prismalake.latest_matches").fetchone()[0] == 0

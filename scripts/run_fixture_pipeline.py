@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import subprocess
+from datetime import UTC, datetime
 
 from common.config import ROOT, load_config
 from common.contracts import validate_rows
@@ -17,9 +17,7 @@ from scripts.validate_fixtures import validate_fixtures
 
 def json_row(row):
     return {
-        key: value.replace(tzinfo=timezone.utc).isoformat()
-        if isinstance(value, datetime)
-        else value
+        key: value.replace(tzinfo=UTC).isoformat() if isinstance(value, datetime) else value
         for key, value in row.asDict(recursive=True).items()
     }
 

@@ -18,8 +18,7 @@ def test_spark_initialization_jdbc_and_distributed_arrow(spark, config, loaded_f
     assert read_table(spark, config, "prismalake.matches").count() >= 225
 
     def echo_batches(batches):
-        for batch in batches:
-            yield batch
+        yield from batches
 
     assert spark.range(10).mapInPandas(echo_batches, "id long").count() == 10
 

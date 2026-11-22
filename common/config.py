@@ -94,7 +94,7 @@ def load_config(path: str | Path, overlays=(), *, environ=None) -> dict:
     for logical, physical in config["tables"].items():
         identifier(logical)
         identifier(physical)
-    for role, settings in config["postgres"].items():
+    for _role, settings in config["postgres"].items():
         if "@" in settings["jdbc_url"] or re.search(
             r"(?i)[?&](user|password)=", settings["jdbc_url"]
         ):

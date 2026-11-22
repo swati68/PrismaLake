@@ -31,7 +31,7 @@ def main():
     except FileExistsError:
         raise SystemExit(
             ".env already exists; preserved it. Review .env.example for any new settings."
-        )
+        ) from None
     with os.fdopen(descriptor, "w") as stream:
         stream.write(template)
     print("Created private .env with random local credentials. Values are not displayed.")
