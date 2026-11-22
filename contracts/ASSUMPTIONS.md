@@ -159,7 +159,8 @@ partitioning and write modes. Generated SQL mirrors those choices. Types use
 STRING/TEXT, DOUBLE, BIGINT counts/snapshot IDs, INT ranks/executor counts,
 BOOLEAN and UTC TIMESTAMP/TIMESTAMPTZ; skills and embeddings use Spark arrays.
 For downstream tables, the choices beyond explicit PLAN requirements remain
-provisional even though validators and tests currently enforce them.
+provisional even though validators and tests currently enforce them, except
+the publication ledger decided by Member 3 (see the Member 3 section below).
 
 ## Member 2 decisions to confirm or implement
 
