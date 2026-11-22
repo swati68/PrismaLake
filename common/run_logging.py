@@ -28,15 +28,20 @@ def log_run(spark, config: dict, run_id: str, stage: str, *, input_snapshot_id=N
         raise
     finally:
         row = {
-            "run_id": run_id, "stage": stage, "started_at": started.isoformat(),
+            "run_id": run_id,
+            "stage": stage,
+            "started_at": started.isoformat(),
             "finished_at": datetime.now(timezone.utc).isoformat(),
             "input_snapshot_id": input_snapshot_id,
-            "rows_in": metrics.rows_in, "rows_out": metrics.rows_out,
+            "rows_in": metrics.rows_in,
+            "rows_out": metrics.rows_out,
             "num_executors": int(config["spark"]["num_executors"]),
             "status": "FAILED" if failure else "SUCCEEDED",
         }
         try:
-            frame = spark.createDataFrame(spark_rows("lake.run_manifest", [row]), spark_schema("lake.run_manifest"))
+            frame = spark.createDataFrame(
+                spark_rows("lake.run_manifest", [row]), spark_schema("lake.run_manifest")
+            )
             append_rows(frame, config, "lake.run_manifest")
         except Exception as logging_error:
             if failure is None:

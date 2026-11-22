@@ -79,16 +79,23 @@ def read_jsonl(path: str | Path) -> list[dict]:
 def spark_schema(table: str):
     from pyspark.sql.types import StructField, StructType, _parse_datatype_string
 
-    return StructType([
-        StructField(name, _parse_datatype_string(spec["x-spark-type"]), "null" in spec["type"])
-        for name, spec in schema(table)["properties"].items()
-    ])
+    return StructType(
+        [
+            StructField(name, _parse_datatype_string(spec["x-spark-type"]), "null" in spec["type"])
+            for name, spec in schema(table)["properties"].items()
+        ]
+    )
 
 
 def spark_rows(table: str, rows: list[dict]) -> list[tuple]:
     definition = schema(table)
     validate_rows(table, rows)
-    return [tuple(
-        utc(row[name]) if spec.get("format") == "date-time" and row[name] is not None else row[name]
-        for name, spec in definition["properties"].items()
-    ) for row in rows]
+    return [
+        tuple(
+            utc(row[name])
+            if spec.get("format") == "date-time" and row[name] is not None
+            else row[name]
+            for name, spec in definition["properties"].items()
+        )
+        for row in rows
+    ]
