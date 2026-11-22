@@ -145,7 +145,8 @@ ASSUMPTIONS.md is the decision-status reference:
   through `latest_matches`, immutable retained runs (recompute = new `run_id`),
   same-digest retry no-op, conflicting digest rejected, latest by
   `(published_at, run_id)`. Open: staging table, lock, scalable digest,
-  deletion recheck and empty-run policy. See [run lifecycle](docs/run-lifecycle.md).
+  deletion recheck, empty-run policy, refresh interval, recompute scope and the
+  other open items in [run lifecycle](docs/run-lifecycle.md).
 - **Remote verification:** actual Dataproc compatibility, operational settings,
   model distribution and Supabase access/capacity.
 

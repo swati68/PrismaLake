@@ -17,11 +17,13 @@ Owner: **Member 3**. Serve lake-computed rankings as ordinary PostgreSQL results
   `input_snapshot_id`, `row_count` and `content_sha256`, with no status column;
   published runs are immutable and retained, and a recomputation uses a new
   `run_id`; a same-digest retry is a no-op and different content under a
-  published `run_id` is rejected; latest is the highest `(published_at, run_id)`.
+  published `run_id` is rejected; latest is the highest
+  `(published_at, run_id)`.
 - Write through a staging table and swap to final in a **single transaction**.
   Still open: staging table name, publisher lock, digest computation at scale,
-  deletion recheck at publication (with Members 1 and 2), empty-run policy and
-  refresh interval. Keep the latest view valid and avoid exposing partial
+  deletion recheck at publication (with Members 1 and 2), empty-run policy,
+  refresh interval, recompute scope (whether a new `run_id` reruns every stage)
+  and the other open items in the run lifecycle. Keep the latest view valid and avoid exposing partial
   results; do not rebuild scoring here.
 - Depend on `common/`, config, and `contracts/`; no imports from matching code.
   Write credentials are scoped to `prismalake`; do not alter `app` source tables

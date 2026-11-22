@@ -23,7 +23,8 @@ Every statement of behavior carries one of these tags:
 Member 1 is Swati Singh (platform, ingestion, orchestration), Member 2 is
 Sanjana Chaudhary (features, matching) and Member 3 is Ashley Goluoglu
 (publication, analysis). A proposal tagged here does not establish another
-member's approval; see ASSUMPTIONS for the approval rules before and after freeze.
+member's approval; see ASSUMPTIONS for the approval rules before and after
+freeze.
 
 ## 2. Vocabulary
 
@@ -59,8 +60,8 @@ member's approval; see ASSUMPTIONS for the approval rules before and after freez
 - **Succeeded.** A stage attempt that completed its writes and appended a
   `SUCCEEDED` manifest event. Pipeline success lives in `lake.run_manifest`.
 - **Published.** A run made visible to the application through
-  `prismalake.latest_matches` by the Write–Audit–Publish pattern: write the rows
-  somewhere the application never reads, audit them, then expose them
+  `prismalake.latest_matches` by the Write–Audit–Publish pattern: write the
+  rows somewhere the application never reads, audit them, then expose them
   atomically. Publication lives in `prismalake.published_runs`; a row there
   means the run's LSH matches are committed in `prismalake.matches`.
   *[Decided (Member 3)]* A run can succeed in the lake without being published:
@@ -78,7 +79,8 @@ member's approval; see ASSUMPTIONS for the approval rules before and after freez
    `lake.ingestion_state`, and appends its manifest event. *[PLAN]*
 3. **Features** reads the raw lake tables at a pinned snapshot, writes
    `lake.candidate_features` and `lake.job_features` for r, and appends its
-   event. *[PLAN]* for tables; pinning *[Proposed — confirm with Members 1 and 2]*
+   event. *[PLAN]* for tables; pinning *[Proposed — confirm with Members 1
+   and 2]*
 4. **Match** runs as three tasks, `match_lsh`, `match_keyword` and
    `match_exact`, after features. Each reads the feature tables at a pinned
    snapshot, writes only its own `(r, matcher)` slice of `lake.matches`, and
@@ -178,8 +180,9 @@ and Member 1 (orchestration)]* Rationale:
   baselines.
 - Exact matching runs on a sample: the full ~3×10¹⁰ pairs are infeasible, and
   exact is the evaluation baseline, not a production cross join. *[PLAN]* for
-  exact as baseline and no production all-pairs join; the sample definition is
-  *[Open (Member 2)]*.
+  exact as a baseline; avoiding a full production all-pairs cross join comes
+  from the [match module instructions](../stages/match/AGENTS.md); the sample
+  definition is *[Open (Member 2)]*.
 
 Rule: each matcher task writes only its own `(run_id, matcher)` slice of
 `lake.matches` and appends its own manifest event. Iceberg commits are
@@ -277,9 +280,11 @@ per-matcher config overlay. Until decided, no flag or config key exists.
 
 Reads `lake.matches` (LSH only); writes `prismalake.matches` and
 `prismalake.published_runs`, which drive `prismalake.latest_matches`. *[PLAN]*
-for matches and the view. Full sequence in Section 6. Manifest event:
-`stage = 'publish'`, `input_snapshot_id` the `lake.matches` snapshot S.
-*[Proposed — confirm with all stage owners]*
+for matches and the view. Full sequence in Section 6. The ledger's
+`input_snapshot_id` records the `lake.matches` snapshot S that was published.
+*[Decided (Member 3)]* Manifest event: `stage = 'publish'`, with
+`input_snapshot_id` also set to S; the meaning of the manifest field stays a
+shared convention. *[Proposed — confirm with all stage owners]*
 
 ### 5.5 Analyze (Member 3)
 
@@ -300,8 +305,8 @@ The PLAN requires staging, a final swap in one transaction, LSH-only serving,
 every match column, the `(job_id, run_id, rank)` index and `latest_matches`.
 *[PLAN]* The sequence below is *[Decided (Member 3)]* except where tagged open.
 
-1. Resolve the current snapshot S of `lake.matches` and read it at S, filtered to
-   `run_id = r` and `matcher = 'lsh'`.
+1. Resolve the current snapshot S of `lake.matches` and read it at S, filtered
+   to `run_id = r` and `matcher = 'lsh'`.
 2. Audit the rows against the contract: all columns present with contract types,
    scores in 0–1, ranks 1–50, `score_low ≤ final_score ≤ score_high`, no deleted
    entities. Any failure stops the run before PostgreSQL is touched.
@@ -316,10 +321,14 @@ every match column, the `(job_id, run_id, rank)` index and `latest_matches`.
    repeat the step 4 check under the lock, insert the staged rows into
    `prismalake.matches`, insert the `published_runs` row, clear the staging rows
    and commit. `latest_matches` switches to r atomically at commit; readers see
-   either the previous run or all of r, never a partial run.
-7. Append a `SUCCEEDED` or `FAILED` publish event to `lake.run_manifest`. A crash
-   after step 6 commits but before this append is repaired by rerunning publish:
-   step 4 takes the no-op path and the rerun appends the event.
+   either the previous run or all of r, never a partial run. If the re-check
+   under the lock finds r already published, the transaction rolls back and the
+   flow goes to step 7: a same digest is the no-op path (`SUCCEEDED`), a
+   different digest is rejected (`FAILED`). Staging rows left by a rollback are
+   cleaned up per the open staging item below.
+7. Append a `SUCCEEDED` or `FAILED` publish event to `lake.run_manifest`. A
+   crash after step 6 commits but before this append is repaired by rerunning
+   publish: step 4 takes the no-op path and the rerun appends the event.
 8. The application queries, for example,
    `SELECT ... FROM prismalake.latest_matches WHERE job_id = ... ORDER BY rank`,
    served by the `(job_id, run_id, rank)` index. B5 measures this latency with
