@@ -95,9 +95,9 @@ Compose injects private `.env` values; Python does not source that file directly
 
 ## Ownership and onboarding
 
-Team: Ashley Goluoglu, Sanjana Chaudhary and **Swati Singh (Member 1)**. Names for
-Members 2/3 have not been assigned here; identify their role from the user's
-statement, not the order of names.
+Team: **Swati Singh (Member 1)**, **Sanjana Chaudhary (Member 2)** and **Ashley
+Goluoglu (Member 3)**, who also planned and architected the project. Confirm
+a user's role from their own statement before acting on it.
 
 | Role | Owned directories and responsibilities | Module instructions |
 | --- | --- | --- |

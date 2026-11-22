@@ -321,12 +321,12 @@ every match column, the `(job_id, run_id, rank)` index and `latest_matches`.
    repeat the step 4 check under the lock, insert the staged rows into
    `prismalake.matches`, insert the `published_runs` row (its `published_at` is
    the publication time taken after the lock is acquired), clear the staging
-   rows and commit. `latest_matches` switches to r atomically at commit; readers see
-   either the previous run or all of r, never a partial run. If the re-check
-   under the lock finds r already published, the transaction rolls back and the
-   flow goes to step 7: a same digest is the no-op path (`SUCCEEDED`), a
-   different digest is rejected (`FAILED`). Staging rows left by a rollback are
-   cleaned up per the open staging item below.
+   rows and commit. `latest_matches` switches to r atomically at commit;
+   readers see either the previous run or all of r, never a partial run. If
+   the re-check under the lock finds r already published, the transaction
+   rolls back and the flow goes to step 7: a same digest is the no-op path
+   (`SUCCEEDED`), a different digest is rejected (`FAILED`). Staging rows left
+   by a rollback are cleaned up per the open staging item below.
 7. Append a `SUCCEEDED` or `FAILED` publish event to `lake.run_manifest`. A
    crash after step 6 commits but before this append is repaired by rerunning
    publish: step 4 takes the no-op path and the rerun appends the event.

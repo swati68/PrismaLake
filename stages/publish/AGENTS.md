@@ -1,7 +1,8 @@
 # Publishing
 
 Supplement the root `AGENTS.md`; read both original specifications before work.
-Owner: **Member 3**. Serve lake-computed rankings as ordinary PostgreSQL results.
+Owner: **Member 3 — Ashley Goluoglu**. Serve lake-computed rankings as ordinary
+PostgreSQL results.
 
 - Input: `lake.matches`; filter to the **LSH** matcher only. Develop against a
   fixture matches table independently of Member 2's implementation.
@@ -33,5 +34,6 @@ Owner: **Member 3**. Serve lake-computed rankings as ordinary PostgreSQL results
   columns, LSH-only publication, reruns, transaction failure, and the latest view.
 
 Shared lake match/serving fixtures, DDL and utilities exist; follow
-`README.md` for loading/testing commands. Direct fixture bootstrap is not a publishing stage.
+`README.md` for loading/testing commands. Direct fixture bootstrap is not a
+publishing stage.
 No actual staging/swap, JDBC publication or recovery algorithm is implemented.
