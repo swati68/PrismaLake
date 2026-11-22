@@ -149,6 +149,43 @@ Before freeze, affected owners confirm unspecified shared interfaces; after
 freeze, changes require agreement from everyone affected plus synchronized SQL,
 fixtures, tests and consumers. Do not discard required fields to resolve a choice.
 
+## Coding guidelines
+
+Python code in every owned directory follows these rules.
+
+- Small, focused functions; Single Responsibility Principle for every
+  function, module and class. Stage business logic stays in pure `core.py`
+  functions; I/O goes through `common/`.
+- DRY: extract duplicated logic into shared functions. Reusable
+  infrastructure belongs in `common/`, never copied between stages and never
+  imported across stages.
+- Simplicity over cleverness: readable, straightforward code that teammates
+  can debug and hand off.
+- Minimize global state: scope variables tightly; pass config and Spark
+  sessions explicitly instead of module-level singletons.
+- Handle errors deliberately: guard clauses and input validation at
+  boundaries, specific exception types, chain with `raise ... from err`;
+  never swallow exceptions or fail silently.
+- Automated tests for every behavior (unit tests on fixtures, integration
+  where infrastructure is involved); TDD is encouraged.
+- Security: treat external input as untrusted, validate and parameterize SQL,
+  never hard-code credentials, keep pinned dependencies current.
+
+Naming follows PEP 8: `snake_case` functions and variables, `PascalCase`
+classes, `UPPER_SNAKE_CASE` constants. Use nouns for data and classes
+(`invoice_total`, `Customer`) and verbs for functions (`fetch_invoice()`,
+`validate_email()`). Prefix booleans with `is_`, `has_`, `can_` or `should_`
+(`is_authenticated`, `has_permission`) and avoid double negatives. Prefer full
+words over abbreviations unless universally understood (`url`, `id`, `sql`,
+`jdbc`). Use one term per concept across the codebase: `common.tables` uses
+`read_table`/`append_rows`, so do not add a `fetch_table` or `load_table`
+synonym for the same operation.
+
+Ruff is the linter and formatter, configured in `pyproject.toml` and run by
+CI. Before committing run `ruff format .` and `ruff check .` (in the
+container: `pl-python -m ruff ...`). Fix findings rather than adding ignores;
+a necessary `# noqa: <code>` carries a reason.
+
 ## Development, security and integration
 
 Use feature branches and PRs with at least one reviewer; agent-created branches
