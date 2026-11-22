@@ -1,7 +1,7 @@
 # Features
 
 Supplement the root `AGENTS.md`; read both original specifications before work.
-Owner: **Member 2**. This module transforms source lake tables into comparable
+Owner: **Member 2 — Sanjana Chaudhary**. This module transforms source lake tables into comparable
 features while exposing information loss and extraction uncertainty.
 
 - Input: `lake.candidates` and `lake.jobs` through table contracts, including

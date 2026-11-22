@@ -1,7 +1,7 @@
 # Matching
 
 Supplement the root `AGENTS.md`; read both original specifications before work.
-Owner: **Member 2**. Match candidates to jobs at scale and quantify approximation.
+Owner: **Member 2 — Sanjana Chaudhary**. Match candidates to jobs at scale and quantify approximation.
 
 - Input: `lake.candidate_features` and `lake.job_features` via agreed contracts.
   The current shared proposal joins feature `id` to raw `candidate_id`/`job_id`
