@@ -18,7 +18,7 @@ this is not a team-wide contract freeze.
 | Member 1 implementation defaults | Finalized below for source/raw/state handling and the current local foundation; no Member 2/3 implementation sign-off needed |
 | Shared interfaces not specified by the PLAN | Current development defaults; everyone whose producer, consumer or tests are affected must agree before freeze |
 | Member 2 implementation choices | Reserved to Member 2; any choice already illustrated or enforced by shared artifacts remains provisional where unspecified by the PLAN |
-| Member 3 implementation choices | Reserved to Member 3; current serving support structures and associated policies remain provisional where unspecified by the PLAN |
+| Member 3 implementation choices | Reserved to Member 3; the publication ledger design is decided below, other serving and analysis choices remain open where unspecified by the PLAN |
 | Dataproc-dependent choices | Unverified remotely; Member 1 coordinates platform verification, Member 2 verifies feature/model execution, and Member 3 verifies serving/analysis dependencies |
 
 Ownership does not permit unilateral breaking changes to a frozen interface.
@@ -152,7 +152,7 @@ freeze. Preserve the baseline until a coordinated change is agreed.
 | One primary driving snapshot in manifest `input_snapshot_id` | All stage owners; current proposal: candidates for features, candidate_features for match, matches for publish, null for PostgreSQL ingestion |
 | Immutable completed run outputs; safe retries under the same logical run ID | All stage owners; individual stage algorithms remain with their owners |
 | Terminal manifest status/attempt and executor-count conventions | All owners, including benchmark consumers |
-| Publication support ledger and run-success visibility across PostgreSQL/Iceberg | Member 3 leads; Member 2 confirms match/run interface, Member 1 confirms shared logging/config support |
+| Publication support ledger and run-success visibility across PostgreSQL/Iceberg | Member 3 leads; ledger design now decided by Member 3 (see [run lifecycle](../docs/run-lifecycle.md)); Member 2 still confirms match/run interface, Member 1 shared logging/config support |
 
 Current JSON schemas describe fields, types, nullability, logical keys,
 partitioning and write modes. Generated SQL mirrors those choices. Types use
@@ -193,29 +193,46 @@ is agreed.
 
 Member 3 owns `stages/publish/`, `analysis/`, report figures/structure and B5 with
 Member 1. The PLAN requires staging, one-transaction final swap, LSH-only serving,
-the specified columns/index, and `latest_matches`. It does not prescribe the
-following current proposals, which remain **provisional under Member 3 review**:
+the specified columns/index, and `latest_matches`. The
+[run lifecycle](../docs/run-lifecycle.md) gives the full Write–Audit–Publish
+sequence and the status of each step.
 
-- `prismalake.published_runs` as a successful-publication support ledger, with
-  `run_id`, UTC `published_at`, nullable `input_snapshot_id`, `row_count` and
-  `content_sha256`; append-only local privileges and one immutable success row.
-- Latest-run ordering by `(published_at, run_id)`; a successful empty run making
-  the view empty; retention of earlier successful runs.
-- Canonical JSON SHA-256 digests, same-content retry no-ops and rejection of
-  changed content under an existing successful run ID.
-- Publication serialization/locking, the exact staging/final swap mechanism,
-  validation sequence, and repair after a PostgreSQL commit but failed Iceberg
-  manifest append. The view must remain valid through the chosen compliant swap.
-- Rechecking deletions at publication, invalidating/recomputing a changed run,
-  refresh intervals and post-publication deletion visibility. These require
-  coordination with Members 1 and 2; the PLAN's deleted-record exclusion cannot
-  be weakened, but its precise snapshot/freshness boundary is not specified.
+### Decided by Member 3
 
-The current support table and view are implemented **shared serving DDL**, not
-an implemented publisher or evidence that Member 3 approved this design. Member 3
-may propose a compliant alternative through shared schema/test agreement. Do not
-remove the required latest view, matcher or uncertainty fields. Do not claim
-exactly-once execution or a distributed PostgreSQL/Iceberg transaction.
+- **Published** means made visible to the application through `latest_matches`
+  by Write–Audit–Publish; it is distinct from a stage having succeeded. Pipeline
+  success lives in `lake.run_manifest`, publication in `prismalake.published_runs`.
+  The PLAN's "latest successful run" is read as the latest published run.
+- `prismalake.published_runs` is the publication ledger and keeps exactly its five
+  current fields: `run_id`, UTC `published_at`, nullable `input_snapshot_id`,
+  `row_count` and `content_sha256`. It has no `status` column: every row is a
+  publication, failures belong to the manifest, and the ledger stays append-only.
+- Published runs are immutable and retained; a recomputation uses a new `run_id`.
+- A same-digest retry is a no-op; different content under an already published
+  `run_id` is rejected.
+- The latest run is the highest `(published_at, run_id)`.
+
+### Open or provisional Member 3 items
+
+- Staging table name/lifecycle and the lock serializing publishers. The view
+  must remain valid through the chosen compliant swap.
+- The digest computation method at cluster scale without collecting rows to the
+  driver; the canonical JSON SHA-256 fixture helper is fixture-sized only.
+- The empty-run policy. Under the current view an empty published run makes
+  the view empty; this behavior is not yet decided.
+- Rechecking deletions at publication, refresh intervals and post-publication
+  deletion visibility. These require coordination with Members 1 and 2; the
+  PLAN's deleted-record exclusion cannot be weakened, but its precise
+  snapshot/freshness boundary is not specified.
+- Whether a recomputation under a new `run_id` reruns every stage or reuses
+  upstream outputs (with Members 1 and 2).
+
+The support table and view are implemented shared serving DDL whose ledger
+design Member 3 has now decided; no publisher is implemented yet. Do not remove
+the required latest view, matcher or uncertainty fields. Do not claim
+exactly-once execution or a distributed PostgreSQL/Iceberg transaction; repair
+after a PostgreSQL commit but failed manifest append is a rerun that takes the
+same-digest no-op path.
 
 Member 3 also chooses analysis implementation, notebooks, charts, anonymization
 and report presentation within the PLAN's humanist requirements. Proxy bands,
@@ -271,7 +288,8 @@ validates interfaces rather than computing rankings; fixture generation uses
 mock embeddings/scores and a fixture digest helper; local loading directly seeds
 examples; the pipeline runner and tests invoke/validate future stages rather
 than implement them. The serving ledger/view and associated tests are shared
-DDL/contracts with provisional Member 3 policies. Member 2/3 implementation
+DDL/contracts; the ledger design is decided by Member 3, with the publisher's
+staging, locking and empty-run policies still open. Member 2/3 implementation
 directories contain instructions and placeholders only.
 
 The foundation supports GitHub handoff and independent local development. It

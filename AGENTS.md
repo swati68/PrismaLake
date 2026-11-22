@@ -23,7 +23,9 @@ The Word proposal is a DOCX ZIP with its text in `word/document.xml`.
 Preserve both originals. Do not redesign or simplify the approved architecture.
 Read [README.md](README.md) for executable onboarding commands,
 [contracts/ASSUMPTIONS.md](contracts/ASSUMPTIONS.md) for decision ownership/status,
-and the relevant module instructions. These summaries do not replace the PLAN.
+[docs/run-lifecycle.md](docs/run-lifecycle.md) for the ordered run, retry and
+publication sequence, and the relevant module instructions. These summaries do
+not replace the PLAN.
 
 ## Implemented and pending
 
@@ -138,9 +140,13 @@ ASSUMPTIONS.md is the decision-status reference:
   snapshot access, lineage, immutable completed runs and manifest conventions.
 - **Member 2:** extraction, matcher parameters, score formula/weights, missingness
   and uncertainty methods within PLAN requirements.
-- **Member 3:** publication/recovery and analysis implementation. The current
-  `published_runs` support ledger, digest and latest/empty-run policies are shared
-  development defaults provisional under Member 3 review, despite existing tests.
+- **Member 3:** publication/recovery and analysis implementation. Decided: the
+  `published_runs` ledger and its five fields (no status), published = visible
+  through `latest_matches`, immutable retained runs (recompute = new `run_id`),
+  same-digest retry no-op, conflicting digest rejected, latest by
+  `(published_at, run_id)`. Open: staging table, lock, scalable digest,
+  deletion recheck, empty-run policy, refresh interval, recompute scope and the
+  other open items in [run lifecycle](docs/run-lifecycle.md).
 - **Remote verification:** actual Dataproc compatibility, operational settings,
   model distribution and Supabase access/capacity.
 
