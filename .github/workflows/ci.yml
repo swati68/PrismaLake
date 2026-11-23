@@ -22,9 +22,9 @@ jobs:
       - name: Build pinned runtime
         run: docker compose build spark
       - name: Lint and format check (Ruff)
-        run: |
-          docker compose run --rm --no-deps --entrypoint pl-python spark -m ruff check --no-cache .
-          docker compose run --rm --no-deps --entrypoint pl-python spark -m ruff format --check --no-cache .
+        run: >-
+          docker compose run --rm --no-deps --entrypoint sh spark -c
+          "pl-python -m ruff check --no-cache . && pl-python -m ruff format --check --no-cache ."
       - name: Unit tests and schema/fixture contracts
         run: docker compose run --rm --no-deps --entrypoint pl-python spark -m pytest tests/unit tests/contracts -p no:cacheprovider
       - name: Start and check required local services

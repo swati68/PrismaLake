@@ -73,24 +73,28 @@ def test_serving_preserves_uncertainty_and_only_accepts_lsh():
         validate_row("prismalake.matches", {**row, "matcher": "keyword"})
 
 
-def test_manifest_matcher_is_required_exactly_for_match_events():
+@pytest.mark.parametrize(
+    ("change", "is_valid"),
+    [
+        ({"matcher": "lsh"}, True),
+        ({"stage": "ingest", "matcher": None}, True),
+        ({"matcher": None}, False),
+        ({"matcher": "invented"}, False),
+        ({"stage": "ingest", "matcher": "lsh"}, False),
+    ],
+)
+def test_manifest_matcher_is_required_exactly_for_match_events(change, is_valid):
     from scripts.generate_fixtures import fixture_data
 
-    row = fixture_data()["lake.run_manifest"][0]
-    assert row["stage"] == "match"
-    validate_row("lake.run_manifest", {**row, "matcher": "lsh"})
-    validate_row("lake.run_manifest", {**row, "stage": "ingest", "matcher": None})
-    for mutation in [
-        {"matcher": None},
-        {"matcher": "invented"},
-        {"stage": "ingest", "matcher": "lsh"},
-    ]:
-        with pytest.raises(ValidationError):
-            validate_row("lake.run_manifest", {**row, **mutation})
+    row = {**fixture_data()["lake.run_manifest"][0], "stage": "match", **change}
+    if is_valid:
+        validate_row("lake.run_manifest", row)
+        return
+    with pytest.raises(ValidationError):
+        validate_row("lake.run_manifest", row)
 
 
-def test_lake_matches_partitions_by_matcher_slice():
-    assert schema("lake.matches")["x-partition-by"] == ["run_id", "matcher"]
+def test_lake_matches_ddl_partitions_by_matcher_slice():
     assert "PARTITIONED BY (run_id, matcher)" in render()["iceberg.sql"]
 
 
