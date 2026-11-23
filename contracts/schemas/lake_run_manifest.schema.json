@@ -88,34 +88,27 @@
     "num_executors",
     "status"
   ],
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "stage": {
-            "const": "match"
-          }
-        },
-        "required": [
-          "stage"
-        ]
-      },
-      "then": {
-        "properties": {
-          "matcher": {
-            "type": "string"
-          }
-        }
-      },
-      "else": {
-        "properties": {
-          "matcher": {
-            "type": "null"
-          }
-        }
+  "if": {
+    "properties": {
+      "stage": {
+        "const": "match"
       }
     }
-  ],
+  },
+  "then": {
+    "properties": {
+      "matcher": {
+        "type": "string"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "matcher": {
+        "type": "null"
+      }
+    }
+  },
   "x-primary-key": [
     "run_id",
     "stage",

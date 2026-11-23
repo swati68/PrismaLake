@@ -7,6 +7,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from common.contracts import schema
+
 ROOT = Path(__file__).resolve().parents[1]
 STAMP = "2026-11-18T00:00:00Z"
 RUN_ID = "fixture-v1"
@@ -78,11 +80,12 @@ def fixture_data() -> dict[str, list[dict]]:
         ]
 
     active = [row for row in candidates if not row["is_deleted"]]
+    matchers = schema("lake.matches")["properties"]["matcher"]["enum"]
     matches = []
     for index, job in enumerate(row for row in jobs if not row["is_deleted"]):
-        for matcher_index, matcher in enumerate(("lsh", "keyword", "exact")):
+        for matcher_index, matcher in enumerate(matchers):
             for rank in range(1, 6):
-                candidate = active[(index * 3 + matcher_index + rank - 1) % len(active)]
+                candidate = active[(index * len(matchers) + matcher_index + rank - 1) % len(active)]
                 # Fixed illustrative values, no scoring formula or matching implementation.
                 value = (0.95, 0.85, 0.75, 0.65, 0.55)[rank - 1]
                 matches.append(
