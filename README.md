@@ -176,7 +176,8 @@ git switch -c codex/member-3-serving
 Before your first commit, verify your own Git author with `git var GIT_AUTHOR_IDENT`;
 if unset, configure your own verified name/email or GitHub noreply address locally.
 Do not copy another teammate's identity. For authorized work, run relevant tests,
-review staged changes for secrets, and open a PR with a reviewer. Member 2 example:
+review staged changes for secrets, and open a PR; reviews are optional, but it
+merges only after CI passes. Member 2 example:
 
 ```sh
 git diff --check
