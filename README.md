@@ -196,8 +196,9 @@ real Docker services, Airflow checks, infrastructure tests and available module
 tests. It explicitly reports missing stages. Once all four real entry points
 exist, it runs them on an isolated clean lake seeded only with source inputs and
 validates the outputs. Required failures fail CI. Check the current result in
-[Actions](https://github.com/swati68/PrismaLake/actions); branch protection should
-require this workflow and a reviewer (repository settings are not changed here).
+[Actions](https://github.com/swati68/PrismaLake/actions). `main` has no branch
+protection, so merge only through a pull request whose `foundation` check has
+passed (`gh pr checks <number> --watch`); never push to `main` directly.
 
 ## Configuration, stop and restart
 
