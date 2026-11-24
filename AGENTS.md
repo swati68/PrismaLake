@@ -204,6 +204,12 @@ use `codex/` unless instructed otherwise. Follow README's branch/PR workflow and
 report blockers as GitHub Issues when authorized. Commit/push only when authorized
 by the current task. Do not overwrite teammate work or force-push shared branches.
 
+`main` has no branch protection, so the merge rule is a team convention: never
+push to `main` directly; every change reaches it through a pull request that
+merges only after the CI `foundation` check passes (`gh pr checks <number>
+--watch`, then `gh pr merge <number> --merge`). Never merge a failing PR; fix it
+on the branch.
+
 Use the pinned container environment and fixture tests. CI runs unit/contracts,
 infrastructure and available module tests; it explicitly reports missing stages.
 Once all four real entry points exist, it runs them on an isolated clean lake
