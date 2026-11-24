@@ -1,7 +1,7 @@
 # Analysis and report figures
 
 Supplement the root `AGENTS.md`; read both original specifications before work.
-Owner: **Member 3**, including report structure and all report charts. Everyone
+Owner: **Member 3 — Ashley Goluoglu**, including report structure and all report charts. Everyone
 contributes report sections; Member 1 retains ownership of the benchmark harness.
 
 - Inputs: agreed lake tables and `lake.run_manifest`, read through table

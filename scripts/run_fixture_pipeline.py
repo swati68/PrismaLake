@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import subprocess
+from datetime import UTC, datetime
 
 from common.config import ROOT, load_config
 from common.contracts import validate_rows
@@ -16,8 +16,10 @@ from scripts.validate_fixtures import validate_fixtures
 
 
 def json_row(row):
-    return {key: value.replace(tzinfo=timezone.utc).isoformat() if isinstance(value, datetime) else value
-            for key, value in row.asDict(recursive=True).items()}
+    return {
+        key: value.replace(tzinfo=UTC).isoformat() if isinstance(value, datetime) else value
+        for key, value in row.asDict(recursive=True).items()
+    }
 
 
 def main():
@@ -38,25 +40,55 @@ def main():
     spark = create_spark(config, "PrismaLake clean-lake check")
     try:
         initialize_lake(spark, config)
-        for name in ("lake.candidates", "lake.jobs", "lake.ingestion_state", "lake.candidate_features", "lake.job_features", "lake.matches"):
+        for name in (
+            "lake.candidates",
+            "lake.jobs",
+            "lake.ingestion_state",
+            "lake.candidate_features",
+            "lake.job_features",
+            "lake.matches",
+        ):
             if read_table(spark, config, name).limit(1).count():
-                raise SystemExit("Pipeline verification requires a clean lake; use an isolated Compose project")
+                raise SystemExit(
+                    "Pipeline verification requires a clean lake; use an isolated Compose project"
+                )
     finally:
         spark.stop()
     for stage in STAGES:
-        subprocess.run(["spark-submit", str(ROOT / "stages" / stage / "run.py"),
-                        "--config", args.config, "--run-id", args.run_id], check=True)
+        subprocess.run(
+            [
+                "spark-submit",
+                str(ROOT / "stages" / stage / "run.py"),
+                "--config",
+                args.config,
+                "--run-id",
+                args.run_id,
+            ],
+            check=True,
+        )
     spark = create_spark(config, "PrismaLake real fixture pipeline verification")
     try:
-        for name in ("lake.candidates", "lake.jobs", "lake.candidate_features", "lake.job_features", "lake.matches"):
+        for name in (
+            "lake.candidates",
+            "lake.jobs",
+            "lake.candidate_features",
+            "lake.job_features",
+            "lake.matches",
+        ):
             frame = read_table(spark, config, name).where(f"run_id = '{_safe_run_id(args.run_id)}'")
             rows = [json_row(row) for row in frame.collect()]
             if not rows:
                 raise AssertionError(f"Real stage produced no fixture output: {name}")
             validate_rows(name, rows)
-        manifest = read_table(spark, config, "lake.run_manifest").where(f"run_id = '{_safe_run_id(args.run_id)}'").collect()
+        manifest = (
+            read_table(spark, config, "lake.run_manifest")
+            .where(f"run_id = '{_safe_run_id(args.run_id)}'")
+            .collect()
+        )
         assert set(STAGES) <= {row.stage for row in manifest if row.status == "SUCCEEDED"}
-        matches = read_table(spark, config, "lake.matches").where(f"run_id = '{_safe_run_id(args.run_id)}'")
+        matches = read_table(spark, config, "lake.matches").where(
+            f"run_id = '{_safe_run_id(args.run_id)}'"
+        )
         for entity, key in [("candidates", "candidate_id"), ("jobs", "job_id")]:
             deleted = read_table(spark, config, "lake." + entity).where("is_deleted").select(key)
             assert matches.join(deleted, key).count() == 0, "Deleted entity appeared in real output"

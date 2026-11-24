@@ -2,21 +2,29 @@ import pytest
 
 from common.config import ROOT, identifier, load_config, redacted, table_name
 
-LOCAL_ENV = {name: "unit-test-only" for name in (
-    "LOCAL_SOURCE_PASSWORD", "LOCAL_SERVING_PASSWORD", "LOCAL_POSTGRES_PASSWORD")}
+LOCAL_ENV = {
+    name: "unit-test-only"
+    for name in ("LOCAL_SOURCE_PASSWORD", "LOCAL_SERVING_PASSWORD", "LOCAL_POSTGRES_PASSWORD")
+}
 REMOTE_ENV = {
     "DATAPROC_ICEBERG_WAREHOUSE": "hdfs://verified-host.invalid/user/test/warehouse",
-    "DATAPROC_NUM_EXECUTORS": "2", "DATAPROC_ICEBERG_JAR": "hdfs:///dependencies/iceberg.jar",
+    "DATAPROC_NUM_EXECUTORS": "2",
+    "DATAPROC_ICEBERG_JAR": "hdfs:///dependencies/iceberg.jar",
     "DATAPROC_POSTGRES_JAR": "hdfs:///dependencies/postgresql.jar",
-    "REMOTE_POSTGRES_HOST": "postgres.example.invalid", "REMOTE_POSTGRES_DATABASE": "demo",
+    "REMOTE_POSTGRES_HOST": "postgres.example.invalid",
+    "REMOTE_POSTGRES_DATABASE": "demo",
     "REMOTE_POSTGRES_JDBC_URL": "jdbc:postgresql://postgres.example.invalid:5432/demo",
-    "REMOTE_POSTGRES_READ_USER": "read_test", "REMOTE_POSTGRES_READ_PASSWORD": "unit-test-only",
-    "REMOTE_POSTGRES_WRITE_USER": "write_test", "REMOTE_POSTGRES_WRITE_PASSWORD": "unit-test-only",
+    "REMOTE_POSTGRES_READ_USER": "read_test",
+    "REMOTE_POSTGRES_READ_PASSWORD": "unit-test-only",
+    "REMOTE_POSTGRES_WRITE_USER": "write_test",
+    "REMOTE_POSTGRES_WRITE_PASSWORD": "unit-test-only",
 }
 
 
 def test_local_and_scale_overlay():
-    config = load_config(ROOT / "conf/local.yaml", [ROOT / "conf/scale_10x.yaml"], environ=LOCAL_ENV)
+    config = load_config(
+        ROOT / "conf/local.yaml", [ROOT / "conf/scale_10x.yaml"], environ=LOCAL_ENV
+    )
     assert config["scale"] == {"factor": 10, "synthetic_direct_to_lake": True}
     assert table_name(config, "lake.matches") == "prismalake.lake.matches"
     assert table_name(config, "app.jobs") == "app.jobs"
@@ -56,9 +64,15 @@ def test_jdbc_credentials_and_non_hdfs_dataproc_rejected():
     with pytest.raises(ValueError, match="credentials"):
         load_config(ROOT / "conf/dataproc.yaml", environ=env)
     with pytest.raises(ValueError, match="HDFS"):
-        load_config(ROOT / "conf/dataproc.yaml", environ={**REMOTE_ENV, "DATAPROC_ICEBERG_WAREHOUSE": "file:///tmp/lake"})
+        load_config(
+            ROOT / "conf/dataproc.yaml",
+            environ={**REMOTE_ENV, "DATAPROC_ICEBERG_WAREHOUSE": "file:///tmp/lake"},
+        )
 
 
 def test_remote_tls_cannot_be_disabled():
     with pytest.raises(ValueError, match="TLS"):
-        load_config(ROOT / "conf/dataproc.yaml", environ={**REMOTE_ENV, "REMOTE_POSTGRES_SSLMODE": "disable"})
+        load_config(
+            ROOT / "conf/dataproc.yaml",
+            environ={**REMOTE_ENV, "REMOTE_POSTGRES_SSLMODE": "disable"},
+        )
