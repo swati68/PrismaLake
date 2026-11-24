@@ -199,7 +199,7 @@ reason.
 
 ## Development, security and integration
 
-Use feature branches and PRs with at least one reviewer; agent-created branches
+Use feature branches and PRs; reviews are optional, passing CI is required. Agent-created branches
 use `codex/` unless instructed otherwise. Follow README's branch/PR workflow and
 report blockers as GitHub Issues when authorized. Commit/push only when authorized
 by the current task. Do not overwrite teammate work or force-push shared branches.

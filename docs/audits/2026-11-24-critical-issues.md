@@ -24,7 +24,7 @@ Findings come from two independent reviews (contracts/CI/hygiene and code qualit
 | ID | Title | Severity | Owner | Issue |
 | --- | --- | --- | --- | --- |
 | C1 | Shared JDBC reads run as one partition with a hard-coded fetchsize | critical | @swati68 | [#1](https://github.com/swati68/PrismaLake/issues/1) |
-| C2 | Add a shared helper for rerunnable writes keyed by run_id | critical | to be confirmed | [#2](https://github.com/swati68/PrismaLake/issues/2) |
+| C2 | Add a shared helper for rerunnable writes keyed by run_id | critical | @agoluoglu | [#2](https://github.com/swati68/PrismaLake/issues/2) |
 | C3 | validate_row re-reads the schema and rebuilds the validator for every row | critical | @swati68 | [#3](https://github.com/swati68/PrismaLake/issues/3) |
 | C4 | CI end-to-end pipeline check uses bare assert statements | critical | @swati68 | [#4](https://github.com/swati68/PrismaLake/issues/4) |
 | C5 | Scale overlays cannot reach the stage CLI and would write into the 1x lake | critical | @swati68 | [#5](https://github.com/swati68/PrismaLake/issues/5) |
@@ -104,7 +104,7 @@ defaults behave exactly as before; the new config keys are documented.
 
 Issue: [#2](https://github.com/swati68/PrismaLake/issues/2)
 
-**Owner:** Assignee: to be confirmed · **Severity:** critical
+**Owner:** @agoluoglu · **Severity:** critical
 
 **Problem**
 The only stage write helper in `common/` is `append_rows`, a plain Iceberg append. If features or match is retried under the same `run_id` (an Airflow retry or a manual rerun), the shared helper writes a second copy of that run's rows. The feature tables are not partitioned, so there is no cheap way to replace one run's rows.
