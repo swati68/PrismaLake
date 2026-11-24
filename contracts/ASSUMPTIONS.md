@@ -7,8 +7,24 @@ implemented schema, helper, fixture or passing test substitutes for an affected
 teammate's agreement on an unspecified shared interface.
 
 The foundation provides a usable development baseline. Member 1's finalized
-defaults are distinguished below from shared interfaces and member-owned choices;
-this is not a team-wide contract freeze.
+defaults are distinguished below from shared interfaces and member-owned choices.
+
+## Contract freeze
+
+The table contracts are **frozen as of 2026-11-24**, when the Member 3
+integration branch (matcher-aware manifest, `(run_id, matcher)` partitioning of
+`lake.matches`, publication decisions) merged to `main`. Frozen means the
+machine-readable schemas in `contracts/schemas/` and the SQL generated from them:
+tables, fields, types, nullability, keys, partitions and write modes. From now on
+a change needs agreement from every affected owner and lands with its generated
+SQL, fixtures, tests and consumers in one change, as the PLAN requires.
+
+The freeze does not settle owner-reserved algorithms (extraction, scoring,
+uncertainty, publication internals) or behavior rules that the foundation audit
+lists as under review, such as ranking ties; see
+[the critical issues report](../docs/audits/2026-11-24-critical-issues.md).
+Those are decided by their owners and only become a contract change if they
+alter a schema.
 
 ## Decision authority
 
@@ -317,7 +333,8 @@ staging, locking and empty-run policies still open. Member 2/3 implementation
 directories contain instructions and placeholders only.
 
 The foundation supports GitHub handoff and independent local development. It
-is not a completed pipeline, a team-approved freeze or verified remote deployment.
-Confirm the decisions above with affected owners before freeze. Member 1 defaults
-need no additional approval of another member's internal implementation. Commit
+is not a completed pipeline or verified remote deployment. Member 3 declared the
+contract freeze above as project architect; raise an objection on the matching
+audit issue and resolve it with every affected owner. Member 1 defaults need no
+additional approval of another member's internal implementation. Commit
 and push only as authorized by the current task; no new stage logic is included.
