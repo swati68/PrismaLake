@@ -33,6 +33,8 @@ jobs:
         run: |
           docker compose exec -T airflow-webserver airflow db check
           docker compose exec -T airflow-scheduler airflow jobs check --job-type SchedulerJob --local
+      - name: Test Airflow DAG in the Airflow runtime
+        run: docker compose exec -T airflow-scheduler python -m unittest discover -s orchestration/airflow/tests -v
       - name: Load deterministic synthetic fixture tables
         run: docker compose exec -T spark pl-python -m scripts.load_fixtures --confirm-local-fixtures
       - name: PostgreSQL, pgvector, Spark, JDBC and Iceberg smoke tests

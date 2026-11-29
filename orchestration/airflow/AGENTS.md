@@ -22,6 +22,5 @@ Owner: **Member 1 — Swati Singh**, who owns all `orchestration/` and the plain
 
 Compose now supplies healthy Airflow webserver/scheduler services with
 LocalExecutor, PostgreSQL metadata, an isolated Spark runtime and persistent
-warehouse/log volumes. Future thin tasks can invoke `spark-submit` in this image.
-No DAGs or stage business logic exist. Read `README.md` and
-`contracts/ASSUMPTIONS.md` for setup and run/retry conventions.
+warehouse/log volumes. The DAG invokes the shared CLI submission helper
+through the pinned runtime. See `docs/team-handoff.md` for setup and retry conventions.
