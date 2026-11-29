@@ -133,21 +133,22 @@ an uninspected source, implement CDC or claim unconditional lossless ingestion.
 ### Local configuration and shared infrastructure implementation
 
 Member 1 finalizes the current local baseline: PostgreSQL 16 + pgvector;
-Spark `local[2]`; Iceberg HadoopCatalog at `file:///warehouse`; persistent
+Spark `local[2]`; Iceberg HadoopCatalog at `file:///warehouse/local/source`; persistent
 PostgreSQL/warehouse/Airflow-log volumes; Airflow LocalExecutor with a separate
 metadata database; an isolated Spark/test Python environment; generated private
 credentials and a read-only source role plus scoped serving writer. Loopback
 ports default to 55432 (PostgreSQL) and 8080 (Airflow) and remain configurable.
 
 [README](../README.md) records the local version pins; image digests, jar
-checksums and `requirements.lock` define that baseline. They are not a verified
-Dataproc version selection: the PLAN's alignment requirement awaits remote checks.
+checksums and `requirements.lock` define that baseline. The Spark, Scala, Python,
+Java major and JDBC pins follow the manually verified Dataproc runtime. Fresh
+local builds and remote execution each require verification.
 
 YAML inheritance, environment substitution, explicit 10x/100x overlays, table
 mapping, Spark/JDBC I/O helpers, UTC handling, credential redaction, local fixture
 loading, and read-only preflight tooling are Member 1 implementation choices.
-The scale overlays preserve the PLAN's direct-to-lake synthetic intent; no scale
-generator or business-stage algorithm is implied. Owning `common/` does not give
+The scale generator writes directly to isolated lake destinations.
+Owning `common/` does not give
 Member 1 sole authority over downstream semantic policies encoded in a validator.
 
 ## Shared interface decisions requiring agreement
@@ -280,14 +281,29 @@ condition, or a partition-scoped overwrite). Member 2 still owns the write
 method (`x-write-mode` and keys are unchanged) and must pass `matcher=` to
 `log_run` for every match event. The attempt identity stays
 `(run_id, stage, started_at)`; whether to include `matcher` in it is an open
-shared convention for all owners. The
-lake DDL is `CREATE TABLE IF NOT EXISTS` (`common.tables.initialize_lake`), so
-it never evolves an existing table: a local warehouse created before this
-change keeps an unpartitioned `lake.matches` and a manifest without `matcher`,
-and appends then fail. Recreate those two tables, or the disposable warehouse
-volume, before running against it. Counts are nonnegative and finish cannot
-precede start. Local `num_executors=1` represents the local execution process;
-cluster allocation/dynamic-executor accounting must be verified and agreed.
+shared convention for all owners. `common.tables.initialize_lake` validates
+existing layouts before creating any missing tables. A pre-freeze warehouse may
+have unpartitioned `lake.matches` and a manifest without `matcher`. Use an
+isolated fresh warehouse, or review the
+[data-preserving migration](../docs/team-handoff.md#check-an-existing-iceberg-warehouse).
+Counts are nonnegative and finish cannot
+precede start. The measurement convention implemented by the logger is the
+observed peak number of simultaneously registered non-driver Spark workers
+during the attempt. It uses retained registration and removal timestamps in
+Spark's status store and excludes the manifest write. Local `num_executors=1`
+represents the local execution process. A registered worker may have run no
+tasks, and Spark's retention window can omit removed workers under high churn.
+The logger warns on a configured/observed mismatch. B3 uses fixed allocation
+and excludes cases with mismatched peaks or unverified measurement provenance.
+Existing manifests do not carry a measurement version. Confirm this definition
+and Dataproc behavior with benchmark consumers before publication.
+
+Zero workers and unavailable telemetry cannot produce a valid frozen manifest
+row. The driver writes a structured terminal diagnostic with the real zero or
+null measurement, work status, counters and `manifest_write_confirmed=false`
+when an Iceberg append cannot be confirmed. The confirmation flag is diagnostic
+metadata and does not appear in Iceberg. A stage error remains the primary
+exception. For inspection and recovery, see the [ingestion runbook](../stages/ingest/README.md#recover-an-unconfirmed-manifest-write).
 
 Append-only manifest behavior is required by the PLAN. Exact status vocabulary,
 attempt identity, primary-input meaning and benchmark counting rules are shared
@@ -298,11 +314,11 @@ systems belongs to the relevant stage owner and shared integration agreement.
 
 ## Dataproc-dependent decisions requiring verification
 
-Member 1 must inspect actual Spark/Scala, Python, Java and Hadoop versions,
-HDFS availability/permissions and filesystem behavior, compatible Iceberg/JDBC
-jars, download policy and PostgreSQL network/TLS/role requirements. The configured
-HadoopCatalog on HDFS is the current remote proposal; compatibility and operational
-settings remain unverified. Do not invent hosts, queues, paths or executor settings.
+Manual Dataproc checks confirmed Spark 3.5.3, Scala 2.12.18, Python 3.11.14,
+Java 11, Iceberg 1.8.1 read/write on HDFS and JDBC 42.7.8 connectivity to the
+Supabase session pooler. [The deployment runbook](../docs/dataproc.md) lists
+the outstanding PostgreSQL-on-Dataproc network, role, disk and HDFS checks
+for the actual source and serving profiles.
 
 Member 2 must verify compatible model/package versions, distribution and loading
 on every executor, offline model access if needed, and actual distributed runtime.
@@ -311,30 +327,26 @@ requirements. Supabase capacity and the need for a demo subset also remain
 unverified. Use the approved PLAN's conditional fallbacks only when evidence
 requires them; no university infrastructure is changed by this foundation.
 
-The local baseline can be handed off now. Satisfying the PLAN's cluster-matching
-version requirement may require a coordinated local dependency update after
-preflight. Remote compatibility, deployment choices and benchmark results are
-not finalized by local success.
+The [local handoff](../docs/team-handoff.md#canonical-local-djinni-run) records
+the independent real-data ingest and scale workflow. Full standalone YARN
+execution and PLAN benchmark measurements remain pending.
 
 Technical references: [Iceberg catalogs](https://iceberg.apache.org/docs/1.8.1/spark-configuration/),
 [Iceberg DDL](https://iceberg.apache.org/docs/1.8.1/spark-ddl/),
-[Spark runtime requirements](https://downloads.apache.org/spark/docs/3.5.5/),
+[Spark 3.5.3 runtime requirements](https://spark.apache.org/docs/3.5.3/),
 [Airflow LocalExecutor](https://airflow.apache.org/docs/apache-airflow/2.10.5/core-concepts/executor/local.html).
 
 ## Scope and handoff status
 
-The existing artifacts remain shared foundation work: `common/contracts.py`
-validates interfaces rather than computing rankings; fixture generation uses
-mock embeddings/scores and a fixture digest helper; local loading directly seeds
-examples; the pipeline runner and tests invoke/validate future stages rather
-than implement them. The serving ledger/view and associated tests are shared
-DDL/contracts; the ledger design is decided by Member 3, with the publisher's
-staging, locking and empty-run policies still open. Member 2/3 implementation
-directories contain instructions and placeholders only.
+The shared validators, SQL and fixture examples support independent stage
+development. Fixture embeddings and scores are mocked. Member 1 implemented
+the ingestion CLI, real-data preparation and loading, scale generation, shared
+runner, Airflow DAG and benchmark harnesses. The full-pipeline verifier requires
+all real stage entry points. The serving ledger/view and associated tests are
+shared contracts. Member 3 owns the publisher's staging, locking and empty-run
+policies.
 
-The foundation supports GitHub handoff and independent local development. It
-is not a completed pipeline or verified remote deployment. Member 3 declared the
-contract freeze above as project architect; raise an objection on the matching
-audit issue and resolve it with every affected owner. Member 1 defaults need no
-additional approval of another member's internal implementation. Commit
-and push only as authorized by the current task; no new stage logic is included.
+Member 3 declared the contract freeze above as project architect. Raise an
+objection on the matching audit issue and resolve it with every affected owner.
+Member 1 defaults need no additional approval of another member's internal
+implementation. Commit and push only as authorized by the current task.

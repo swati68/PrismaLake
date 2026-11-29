@@ -6,8 +6,10 @@ serving tables, and how each stage behaves on failure and retry. It is written
 for all three members and their agents. It summarizes and does not replace the
 approved [PLAN](PLAN.pages) ([readable export](PLAN.txt)), the
 [root instructions](../AGENTS.md) or the decision status in
-[ASSUMPTIONS](../contracts/ASSUMPTIONS.md). No stage, DAG or publisher is
-implemented yet; every step below describes intended behavior.
+[ASSUMPTIONS](../contracts/ASSUMPTIONS.md). Ingestion and the thin runner and
+DAG are implemented. The current DAG has one task per stage through publish.
+The matcher fan-out and analysis task below describe the proposed integrated
+behavior.
 
 ## 1. Purpose and status legend
 
@@ -53,9 +55,10 @@ freeze.
   stage owners]*
 - **Manifest event.** One row appended to `lake.run_manifest` with timing, row
   counts, executor count and status. Every stage appends one. *[PLAN]* The
-  current helper `common.run_logging.log_run` appends exactly one terminal
-  `SUCCEEDED` or `FAILED` event per attempt and never updates old rows; a hard
-  process death can leave no event, so absence never means success.
+  current helper `common.run_logging.log_run` appends one terminal
+  `SUCCEEDED` or `FAILED` event when a valid measurement and the lake are
+  available. It emits a driver diagnostic if the append cannot be confirmed.
+  A hard process death can leave no event, so absence never means success.
   *[Proposed — confirm with all stage owners]*
 - **Succeeded.** A stage attempt that completed its writes and appended a
   `SUCCEEDED` manifest event. Pipeline success lives in `lake.run_manifest`.
@@ -71,8 +74,7 @@ freeze.
 
 ## 3. End-to-end order
 
-1. The orchestrator (Airflow DAG or plain Dataproc run script, both to be
-   implemented by Member 1) chooses a new `run_id` r and a config file
+1. The Airflow DAG or plain Dataproc runner uses a logical `run_id` r and a config file
    `conf/<env>.yaml`. *[PLAN]*
 2. **Ingest** reads changed rows of `app.candidates` and `app.jobs` over JDBC,
    merges them into `lake.candidates` and `lake.jobs`, advances
@@ -165,8 +167,9 @@ spark-submit stages/<stage>/run.py --config conf/<env>.yaml --run-id <id>
 Analysis lives in `analysis/`, and its entry-point filename is not specified by
 the PLAN. It is expected to accept the same `--config` and `--run-id`
 arguments. *[Open (Member 3)]* Airflow only calls entry points and holds no
-business logic. *[PLAN]* Schedule interval, retry counts and backfill policy are
-*[Open (Member 1)]*.
+business logic. *[PLAN]* The implemented DAG runs one match CLI. It defaults
+to manual scheduling with catchup disabled and one automatic ingestion retry.
+See the [orchestration commands](team-handoff.md#run-the-pipeline).
 
 **Three matcher tasks.** *[Proposed by Member 3 — confirm with Member 2 (match)
 and Member 1 (orchestration)]* Rationale:

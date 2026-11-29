@@ -2,10 +2,16 @@ extends: base.yaml
 environment: dataproc
 catalog:
   warehouse: ${DATAPROC_ICEBERG_WAREHOUSE}
+scale:
+  warehouses:
+    1x: ${DATAPROC_ICEBERG_WAREHOUSE_1X:-}
+    10x: ${DATAPROC_ICEBERG_WAREHOUSE_10X:-}
+    100x: ${DATAPROC_ICEBERG_WAREHOUSE_100X:-}
 spark:
   # spark-submit supplies the cluster master; no NYU deployment settings assumed.
   master: null
   num_executors: ${DATAPROC_NUM_EXECUTORS}
+  fixed_executors: ${PRISMALAKE_FIXED_EXECUTORS:-false}
   conf: {}
 dependencies:
   # Populate after preflight with jars matching cluster Spark/Scala versions.
