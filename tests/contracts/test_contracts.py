@@ -1,24 +1,31 @@
 import json
 
 import pytest
+import yaml
 from jsonschema import Draft202012Validator, ValidationError
 
 from common.config import ROOT
 from common.contracts import SCHEMAS, schema, validate_row, validate_rows
-from scripts.generate_fixtures import generated_files
+from scripts.generate_fixtures import fixture_data, generated_files
 from scripts.render_contracts import render
 from scripts.validate_fixtures import validate_fixtures
 
 
 def test_official_schema_files_and_generated_sql_are_consistent():
-    for path in SCHEMAS.glob("*.json"):
+    schemas = list(SCHEMAS.glob("*.schema.json"))
+    tables = yaml.safe_load((ROOT / "conf/base.yaml").read_text())["tables"]
+    assert {path.name for path in schemas} == {
+        name.replace(".", "_") + ".schema.json"
+        for name in tables
+        if name != "prismalake.latest_matches"
+    }
+    for path in schemas:
         definition = json.loads(path.read_text())
         Draft202012Validator.check_schema(definition)
         assert set(definition["properties"]) == set(definition["required"])
         assert set(definition["x-primary-key"]) <= set(definition["properties"])
     for filename, content in render().items():
         assert (ROOT / "contracts" / filename).read_text() == content
-    assert len(list(SCHEMAS.glob("*.json"))) == 11
 
 
 def test_deterministic_fixture_contents_and_cross_table_relations():
@@ -43,16 +50,12 @@ def test_deterministic_fixture_contents_and_cross_table_relations():
     ],
 )
 def test_invalid_match_rows_are_rejected(mutation):
-    from scripts.generate_fixtures import fixture_data
-
     row = {**fixture_data()["lake.matches"][0], **mutation}
     with pytest.raises((ValidationError, ValueError)):
         validate_row("lake.matches", row)
 
 
 def test_embedding_dimension_norm_and_duplicate_keys():
-    from scripts.generate_fixtures import fixture_data
-
     row = fixture_data()["lake.candidate_features"][0]
     with pytest.raises(ValidationError):
         validate_row("lake.candidate_features", {**row, "embedding": [1.0]})
@@ -63,8 +66,6 @@ def test_embedding_dimension_norm_and_duplicate_keys():
 
 
 def test_serving_preserves_uncertainty_and_only_accepts_lsh():
-    from scripts.generate_fixtures import fixture_data
-
     assert set(schema("lake.matches")["properties"]) == set(
         schema("prismalake.matches")["properties"]
     )
@@ -84,8 +85,6 @@ def test_serving_preserves_uncertainty_and_only_accepts_lsh():
     ],
 )
 def test_manifest_matcher_is_required_exactly_for_match_events(change, is_valid):
-    from scripts.generate_fixtures import fixture_data
-
     row = {**fixture_data()["lake.run_manifest"][0], "stage": "match", **change}
     if is_valid:
         validate_row("lake.run_manifest", row)

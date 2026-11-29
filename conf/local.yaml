@@ -1,7 +1,12 @@
 extends: base.yaml
 environment: local
 catalog:
-  warehouse: file:///warehouse
+  warehouse: ${PRISMALAKE_LOCAL_WAREHOUSE:-file:///warehouse/local/source}
+scale:
+  warehouses:
+    1x: ${PRISMALAKE_LOCAL_WAREHOUSE_1X:-file:///tmp/prismalake-warehouse-1x}
+    10x: ${PRISMALAKE_LOCAL_WAREHOUSE_10X:-file:///tmp/prismalake-warehouse-10x}
+    100x: ${PRISMALAKE_LOCAL_WAREHOUSE_100X:-file:///tmp/prismalake-warehouse-100x}
 spark:
   master: local[2]
   num_executors: 1
@@ -12,14 +17,14 @@ spark:
 dependencies:
   jars:
     - /opt/prismalake/jars/iceberg-spark-runtime-3.5_2.12-1.8.1.jar
-    - /opt/prismalake/jars/postgresql-42.7.5.jar
+    - /opt/prismalake/jars/postgresql-42.7.8.jar
   packages: []
 postgres:
   source: &source
     host: postgres
     port: 5432
-    database: prismalake
-    jdbc_url: jdbc:postgresql://postgres:5432/prismalake
+    database: ${PRISMALAKE_LOCAL_POSTGRES_DATABASE:-prismalake}
+    jdbc_url: jdbc:postgresql://postgres:5432/${PRISMALAKE_LOCAL_POSTGRES_DATABASE:-prismalake}
     sslmode: disable
     connect_timeout: 10
     user: prismalake_reader

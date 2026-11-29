@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import defaultdict
 
 from common.config import ROOT
 from common.contracts import read_jsonl, validate_rows
@@ -34,19 +33,9 @@ def validate_fixtures() -> dict[str, list[dict]]:
             raise ValueError("Feature identifiers do not match source identifiers")
     candidates = {r["candidate_id"]: r for r in data["lake.candidates"]}
     jobs = {r["job_id"]: r for r in data["lake.jobs"]}
-    groups = defaultdict(list)
     for row in data["lake.matches"]:
         if candidates[row["candidate_id"]]["is_deleted"] or jobs[row["job_id"]]["is_deleted"]:
             raise ValueError("Deleted entity appears in matches")
-        groups[row["job_id"], row["matcher"], row["run_id"]].append(row)
-    for rows in groups.values():
-        ordered = sorted(rows, key=lambda row: row["rank"])
-        if [row["rank"] for row in ordered] != list(range(1, len(rows) + 1)):
-            raise ValueError("Ranks must be contiguous from 1")
-        if [row["final_score"] for row in ordered] != sorted(
-            (row["final_score"] for row in ordered), reverse=True
-        ):
-            raise ValueError("Scores must descend with rank")
     expected = [r for r in data["lake.matches"] if r["matcher"] == "lsh"]
     if data["prismalake.matches"] != expected:
         raise ValueError("Serving fixture must equal LSH examples")

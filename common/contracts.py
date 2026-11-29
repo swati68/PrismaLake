@@ -1,11 +1,13 @@
-"""Official row schemas, cross-field validation, and Spark type conversion."""
+"""Frozen schemas and fixture-sized validators; production validation is distributed."""
 
 from __future__ import annotations
 
 import json
 import math
 from collections import defaultdict
+from copy import deepcopy
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -15,11 +17,21 @@ from common.config import ROOT
 SCHEMAS = ROOT / "contracts" / "schemas"
 
 
-def schema(table: str) -> dict:
+@cache
+def _schema(table: str) -> dict:
     path = SCHEMAS / f"{table.replace('.', '_')}.schema.json"
     if path.parent != SCHEMAS or not path.is_file():
         raise ValueError(f"Unknown table contract: {table}")
     return json.loads(path.read_text())
+
+
+def schema(table: str) -> dict:
+    return deepcopy(_schema(table))
+
+
+@cache
+def _validator(table: str):
+    return Draft202012Validator(_schema(table), format_checker=FormatChecker())
 
 
 def utc(value: str) -> datetime:
@@ -30,9 +42,12 @@ def utc(value: str) -> datetime:
 
 
 def validate_row(table: str, row: dict) -> None:
-    definition = schema(table)
-    Draft202012Validator(definition, format_checker=FormatChecker()).validate(row)
-    for name, spec in definition["properties"].items():
+    _validator(table).validate(row)
+    _validate_values(_schema(table)["properties"], row)
+
+
+def _validate_values(properties, row):
+    for name, spec in properties.items():
         value = row[name]
         if value is not None and spec.get("format") == "date-time":
             utc(value)
@@ -50,11 +65,14 @@ def validate_row(table: str, row: dict) -> None:
 
 
 def validate_rows(table: str, rows: list[dict]) -> None:
-    definition = schema(table)
+    """Validate fixture-sized in-memory rows, including cross-row constraints."""
+    definition = _schema(table)
+    validator = _validator(table)
     keys = [definition["x-primary-key"], *definition.get("x-unique-keys", [])]
     seen = [set() for _ in keys]
     for row in rows:
-        validate_row(table, row)
+        validator.validate(row)
+        _validate_values(definition["properties"], row)
         for key, found in zip(keys, seen, strict=True):
             value = tuple(row[name] for name in key)
             if value in found:
@@ -82,13 +100,13 @@ def spark_schema(table: str):
     return StructType(
         [
             StructField(name, _parse_datatype_string(spec["x-spark-type"]), "null" in spec["type"])
-            for name, spec in schema(table)["properties"].items()
+            for name, spec in _schema(table)["properties"].items()
         ]
     )
 
 
 def spark_rows(table: str, rows: list[dict]) -> list[tuple]:
-    definition = schema(table)
+    definition = _schema(table)
     validate_rows(table, rows)
     return [
         tuple(

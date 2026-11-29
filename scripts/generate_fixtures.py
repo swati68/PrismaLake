@@ -5,11 +5,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from pathlib import Path
 
+from common.config import ROOT
 from common.contracts import schema
 
-ROOT = Path(__file__).resolve().parents[1]
 STAMP = "2026-11-18T00:00:00Z"
 RUN_ID = "fixture-v1"
 SKILLS = ("python", "sql", "java", "spark", "testing")
