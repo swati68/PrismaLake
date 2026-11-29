@@ -1,0 +1,5 @@
+extends: local.yaml
+catalog:
+  warehouse: ${PRISMALAKE_LOCAL_WAREHOUSE_1X:-file:///tmp/prismalake-warehouse-1x}
+scale:
+  source_warehouse: ${PRISMALAKE_LOCAL_WAREHOUSE:-file:///warehouse/local/source}

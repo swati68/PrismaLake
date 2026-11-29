@@ -18,12 +18,10 @@ Owner: **Member 1 — Swati Singh**, who also owns `common/`, source schemas, an
   `contracts/ASSUMPTIONS.md` for inclusive replay windows, timestamp discipline,
   merge-before-watermark commits and bounded-lateness limitations. Do not
   represent simulated timestamps as original source metadata.
-- Future files: `run.py`, `core.py`, module README, fixture tests. Follow the
-  root stage CLI and test initial load, updates, deletes, reruns, and contracts
-  without requiring unfinished downstream stages.
+- Use the root stage CLI. Keep initial load, updates, deletes, reruns, and
+  contract tests independent of downstream stages. See the module README.
 - Synthetic 10x/100x lake generation belongs to Member 1's `scripts/`; label
   those runs as bypassing Postgres. Do not implement another member's stages.
 
-Shared schemas, utilities and source/raw fixtures now exist. Load them using
-`docs/team-handoff.md`; no actual ingestion stage is implemented. Do not use
-fixture seeding as proof that incremental ingestion or retries work.
+For ingestion tests, seed PostgreSQL inputs only and use an isolated Iceberg
+warehouse. The shared fixture loader can also seed precomputed lake outputs.

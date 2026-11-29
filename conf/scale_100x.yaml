@@ -1,3 +1,5 @@
+extends: scale_1x.yaml
+catalog:
+  warehouse: ${DATAPROC_ICEBERG_WAREHOUSE_100X}
 scale:
   factor: 100
-  synthetic_direct_to_lake: true
