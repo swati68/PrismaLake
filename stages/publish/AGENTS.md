@@ -37,4 +37,6 @@ PostgreSQL results.
 Shared lake match/serving fixtures, DDL and utilities exist; follow
 `README.md` for loading/testing commands. Direct fixture bootstrap is not a
 publishing stage.
-No actual staging/swap, JDBC publication or recovery algorithm is implemented.
+The stage is implemented in `run.py`, `core.py` and `serving.py`; see this
+directory's [README](README.md). Its swap locks `prismalake.matches`, because
+the serving writer cannot take that lock mode on the append-only ledger.
