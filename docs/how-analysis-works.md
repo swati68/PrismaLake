@@ -89,8 +89,8 @@ four proxy groups of equal size, so their shares compare fairly.
 Source: `lake.candidates.english_level`. Proxy groups: each level the data
 uses, in its order, and not stated.
 
-The data is Djinni's English split; ADR 4 D4 confirms this when the data is
-loaded. Candidates with less English may write
+The data is Djinni's English split. ADR 4 D4 lists a check of this for when
+the data is loaded. Candidates with less English may write
 shorter texts with fewer standard keywords. The keyword matcher may then miss
 them, while the semantic matcher may still find them, or the reverse. This
 proxy shows which matcher serves these candidates better. The levels are
