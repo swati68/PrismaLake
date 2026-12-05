@@ -49,11 +49,11 @@ hide a candidate.
 Source: `lake.candidates.experience_years`. Proxy groups: under 1 year, 1 to
 under 3, 3 to under 5, 5 to under 10, 10 or more, and not stated.
 
-The matcher computes an `experience_score` from years of experience. A
-candidate with few years may score low on every job, even with the right
-skills. The experience proxy shows whether juniors and career changers are
-pushed out of top-50 lists. The edges roughly follow the junior, middle and
-senior steps that job posts ask for.
+The matcher computes an `experience_score`. Its formula is Member 2's open
+decision. If it rewards years of experience, a candidate with few years may
+score low on every job, even with the right skills. The experience proxy
+shows whether juniors and career changers are pushed out of top-50 lists.
+The edges are Member 3's judgment until the 1x data is checked (ADR 4 D4).
 
 ### 3.2 Category
 
@@ -89,7 +89,8 @@ four proxy groups of equal size, so their shares compare fairly.
 Source: `lake.candidates.english_level`. Proxy groups: each level the data
 uses, in its order, and not stated.
 
-All candidate texts are in English. Candidates with less English may write
+The data is Djinni's English split; ADR 4 D4 confirms this when the data is
+loaded. Candidates with less English may write
 shorter texts with fewer standard keywords. The keyword matcher may then miss
 them, while the semantic matcher may still find them, or the reverse. This
 proxy shows which matcher serves these candidates better. The levels are
@@ -136,9 +137,10 @@ circular. The analysis measures them per proxy group as outcomes instead.
 
 ### 5.3 Inferred demographics
 
-Guessing gender from names, or nationality from writing style, is what the
-PLAN rules out. Such guesses are often wrong, and they would attach a label to
-real people who never gave it.
+Djinni has no demographic data, and the PLAN names no inferred proxy. We
+chose not to guess gender from names or nationality from writing style. Such
+guesses are often wrong, and they would attach a label to real people who
+never gave it.
 
 ### 5.4 Profile completeness
 

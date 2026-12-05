@@ -24,14 +24,15 @@ length.
 
 | Proxy | Source field (owner) | Proxy groups | Way of hiding it tests |
 | --- | --- | --- | --- |
-| Experience | `lake.candidates.experience_years` (Member 1) | under 1 year; 1 to under 3; 3 to under 5; 5 to under 10; 10 or more; not stated | The matcher's `experience_score` uses years directly, so juniors and career changers may be pushed out of top-50 lists. |
+| Experience | `lake.candidates.experience_years` (Member 1) | under 1 year; 1 to under 3; 3 to under 5; 5 to under 10; 10 or more; not stated | If `experience_score` rewards years of experience (its formula is Member 2's open decision), juniors and career changers may be pushed out of top-50 lists. |
 | Category | `lake.candidates.category` (Member 1) | each category with at least 1% of the pool; other categories; not stated | Skill extraction may work better where skill words are standard ("Java", "React") than in roles such as marketing or project management, so whole categories could rank lower. |
 | Profile length | `lake.candidate_features.text_length` (Member 2) | quartiles of the 1x pool: shortest 25%, second 25%, third 25%, longest 25% | A short text gives the embedding and the skill extractor less to work with. This proxy links information loss to visibility. |
-| English level | `lake.candidates.english_level` (Member 1) | each level the data uses, in its order, not merged; not stated | The candidate texts are in English. Candidates with less English may write shorter texts with fewer keywords, so the semantic and keyword matchers may treat them differently. |
+| English level | `lake.candidates.english_level` (Member 1) | each level the data uses, in its order, not merged; not stated | The data is Djinni's English split. Candidates with less English may write shorter texts with fewer keywords, so the semantic and keyword matchers may treat them differently. |
 
 Each experience group includes its lower edge, so every value falls in
 exactly one group. Spark's `approxQuantile` computes the profile length edges
-on the executors, with relative error 0.001.
+on the executors, with relative error 0.001, over the same non-deleted pool
+as D2 rule 2.
 
 **Why these four:** PLAN §10 prescribes them. Each one uses only input fields
 that the frozen contracts already hold, and each tests a different way the
@@ -75,7 +76,12 @@ if needed:
 - the range of `experience_years`, whether it holds whole numbers, and how
   "10 or more" is stored;
 - the number of distinct `category` values, and how many hold at least 1% of
-  the pool.
+  the pool;
+- whether `english_level` and `experience_years` are ever missing in the
+  data, since the contracts allow nulls but a "not stated" proxy group may
+  turn out empty;
+- that the candidate texts are in English, as the PLAN's English split
+  implies.
 
 Member 2's open definitions of `text_length` and `unmapped_text_ratio`
 (ASSUMPTIONS.md) should cover the same text, so that profile length and
@@ -95,8 +101,9 @@ information loss describe the same thing.
   instead. Profile length is different: `text_length` measures the input
   text, not what the model produced.
 - **Inferred demographics**, such as gender guessed from names or nationality
-  guessed from writing style. The PLAN rules them out. Such guesses are often
-  wrong, and they would attach a label to real people.
+  guessed from writing style. Djinni has no demographic data, and the PLAN
+  names no inferred proxy. We reject inference because such guesses are
+  often wrong, and they would attach a label to real people.
 - **Profile completeness**, the number of optional fields a candidate left
   empty (title, skills text, years of experience, category, English level).
   It uses only input fields and fits the information loss question, but it

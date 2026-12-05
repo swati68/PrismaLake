@@ -251,9 +251,9 @@ same-digest no-op path.
 
 Member 3 also chooses analysis implementation, notebooks, charts, anonymization
 and report presentation within the PLAN's humanist requirements. Proxy groups
-and their edges are decided in
-[ADR 4](../docs/decisions/0004-proxy-groups.md), which Members 1 and 2 confirm
-in review; the edges are checked against the loaded data (ADR 4 D4).
+and their edges are decided by Member 3 in
+[ADR 4](../docs/decisions/0004-proxy-groups.md), pending confirmation by
+Members 1 and 2 in review; the edges are checked against the loaded data (ADR 4 D4).
 Uncertainty interpretation and analysis metric semantics still need agreement
 with Members 1 and 2; Member 3 proposes them
 ([ADR 2](../docs/decisions/0002-analysis-scope.md)). No findings, portraits or chart implementation exist yet.
