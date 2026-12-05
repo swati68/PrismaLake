@@ -63,20 +63,29 @@ dynamic identifier, and orphaned tables pile up after crashes.
 
 ### D2. Publishers serialize on a table lock
 
-The swap transaction starts with `LOCK TABLE prismalake.published_runs IN
-SHARE ROW EXCLUSIVE MODE`. This mode conflicts with itself, so two publishers
-cannot swap at once. It does not conflict with `ACCESS SHARE`, so app reads of
-`latest_matches` continue. After the lock, publish checks the ledger for r
+The swap transaction starts with `LOCK TABLE prismalake.matches IN SHARE ROW
+EXCLUSIVE MODE`. This mode conflicts with itself, so two publishers cannot swap
+at once. It does not conflict with `ACCESS SHARE`, so app reads of
+`latest_matches` continue. The lock is on the serving table, not the ledger:
+PostgreSQL requires UPDATE, DELETE or TRUNCATE for any lock mode stronger than
+`ROW EXCLUSIVE`, and the writer has all three revoked on `published_runs`. It
+holds UPDATE and DELETE on `prismalake.matches`. Only publishers write to
+`prismalake.matches`, so locking it serializes exactly the publishers. After the lock, publish checks the ledger for r
 again, inserts the rows, and takes `published_at` from `clock_timestamp()`.
 
 **Why:**
 - It needs no agreed magic number.
-- Anyone can see who holds it in `pg_locks`, under the ledger's own name.
+- Anyone can see who holds it in `pg_locks`, under the serving table's name.
 - The lock ends with the transaction, so a crashed publisher cannot leave it
   held.
 
-**Rejected:** `pg_advisory_xact_lock(<key>)`. It needs a project-wide key that
-every publisher must agree on, and its holder is less visible.
+**Rejected:**
+- `pg_advisory_xact_lock(<key>)`. It needs a project-wide key that every
+  publisher must agree on, and its holder is less visible.
+- Locking `prismalake.published_runs`. The writer is not allowed to: the
+  append-only revokes leave it only SELECT and INSERT, which permit nothing
+  stronger than `ROW EXCLUSIVE`. Granting more would weaken the append-only
+  ledger.
 
 ### D3. A run with zero LSH rows fails the audit
 
@@ -221,6 +230,7 @@ Publish appends one manifest event through `common.run_logging.log_run` with:
   not needed by publish, which writes only to PostgreSQL and the manifest)
 - PostgreSQL 16:
   [explicit locking, table-level lock modes](https://www.postgresql.org/docs/16/explicit-locking.html);
+  [`LOCK` privileges](https://www.postgresql.org/docs/16/sql-lock.html);
   [`clock_timestamp()`](https://www.postgresql.org/docs/16/functions-datetime.html);
   [`CREATE TABLE ... LIKE`](https://www.postgresql.org/docs/16/sql-createtable.html)
 - Michael Nygard,

@@ -69,11 +69,11 @@ experience proxy, and one band as one proxy group.
 
 | Word | Meaning | Not |
 | ---- | ------- | --- |
-| publication | Copying a run's LSH matches from the lake into PostgreSQL by Write–Audit–Publish: write to staging, audit, then swap to final in one transaction. The verb is **publish**. | export, sync, load |
-| staging | The PostgreSQL rows written before the audit; invisible to the application. | temp table, scratch |
+| publication | Copying a run's LSH matches from the lake into PostgreSQL by Write–Audit–Publish: audit the lake rows, write to staging, then swap to final in one transaction. The verb is **publish**. | export, sync, load |
+| staging | `prismalake.matches_staging`: the PostgreSQL rows of a run written after the audit and before the swap; invisible to the application. | temp table, scratch |
 | published run | A run whose matches are visible to the application through `latest_matches`. Distinct from a run whose stages succeeded in the manifest. | live run, active run |
 | ledger | `prismalake.published_runs`: one row per published run with its five fields. | registry, publication log |
-| digest | `content_sha256`: a SHA-256 over a run's published rows; the method at cluster scale is open (Member 3). Same-digest retry is a no-op; a different digest for a published `run_id` is rejected. | checksum, fingerprint |
+| digest | `content_sha256`: a SHA-256 over a run's published rows, computed by `common/digest.py` from per-job hashes ([ADR 1](decisions/0001-publication.md) D6). Same-digest retry is a no-op; a different digest for a published `run_id` is rejected. | checksum, fingerprint |
 | serving table | `prismalake.matches`, the PostgreSQL table the application reads. | output table, results table |
 | latest matches | The `prismalake.latest_matches` view: matches of the published run with the highest `(published_at, run_id)`. | current matches, live view |
 

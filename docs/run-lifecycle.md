@@ -299,9 +299,12 @@ shared convention. *[Proposed — confirm with all stage owners]*
 - **Analyses:** information loss by `unmapped_text_ratio`, score-range overlap,
   top-50 share versus pool share per proxy group, semantic versus keyword
   visibility, one anonymized portrait per key finding. *[PLAN]*
-- **Step order, rerun behavior, entry point, chart tooling and export
-  locations:** *[Open (Member 3)]*. Proxy group definitions need agreement with
-  Member 2 and the affected data owner. *[Open (Member 3)]*
+- **Entry point:** `analysis/run.py` with the stage CLI, and analysis work
+  after publish. *[Decided (Member 3)]* in
+  [ADR 2](decisions/0002-analysis-scope.md).
+- **Step order, rerun behavior, chart tooling and export locations:**
+  *[Open (Member 3)]*. Proxy group definitions need agreement with Members 1
+  and 2; Member 3 proposes them. *[Open (Member 3)]*
 - **Manifest event:** `stage = 'analyze'`. *[PLAN]* for the event; its
   `input_snapshot_id` meaning is *[Open (Member 3)]*.
 
@@ -332,7 +335,8 @@ every match column, the `(job_id, run_id, rank)` index and `latest_matches`.
    the re-check under the lock finds r already published, the transaction
    rolls back and the flow goes to step 7: a same digest is the no-op path
    (`SUCCEEDED`), a different digest is rejected (`FAILED`). Staging rows left
-   by a rollback are cleaned up per the open staging item below.
+   by a rollback are deleted by the next attempt before it stages
+   ([ADR 1](decisions/0001-publication.md) D1).
 7. Append a `SUCCEEDED` or `FAILED` publish event to `lake.run_manifest`. A
    crash after step 6 commits but before this append is repaired by rerunning
    publish: step 4 takes the no-op path and the rerun appends the event.
@@ -381,7 +385,7 @@ exactly its five current fields:
 
 *[Decided (Member 3)]* in [ADR 1: Publication](decisions/0001-publication.md):
 the shared staging table `prismalake.matches_staging` and its cleanup (D1), the
-`SHARE ROW EXCLUSIVE` lock on `prismalake.published_runs` (D2), failing the
+`SHARE ROW EXCLUSIVE` lock on `prismalake.matches` (D2), failing the
 audit on a run with zero LSH rows (D3), auditing deletions against the current
 raw tables without filtering rows (D4), the audit rules (D5) and the scalable
 `content_sha256` algorithm in `common/digest.py` (D6).
