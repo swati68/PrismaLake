@@ -325,20 +325,20 @@ every match column, the `(job_id, run_id, rank)` index and `latest_matches`.
    - different digest: fail, because published content is immutable;
    - absent: continue.
 5. Bulk-write the rows over Spark JDBC into a staging table in `prismalake` that
-   the application never reads.
+   the application never reads, each tagged with a new `attempt_id`.
 6. In one PostgreSQL transaction: take a lock that serializes publishers, then
-   repeat the step 4 check under the lock, insert the staged rows into
+   repeat the step 4 check under the lock, insert this attempt's staged rows into
    `prismalake.matches`, insert the `published_runs` row (its `published_at` is
-   the publication time taken after the lock is acquired), clear the staging
-   rows and commit. `latest_matches` switches to r atomically at commit;
+   the publication time taken after the lock is acquired), delete every staged
+   row of r and commit. `latest_matches` switches to r atomically at commit;
    readers see either the previous run or all of r, never a partial run. If
    the re-check under the lock finds r already published, the transaction
-   inserts nothing, deletes r's staged rows and commits, and the flow goes to
+   inserts nothing, deletes this attempt's staged rows and commits, and the flow goes to
    step 7: a same digest is the no-op path (`SUCCEEDED`), a different digest
    is rejected (`FAILED`). If the inserted row count differs from the audited
-   `row_count`, the transaction rolls back and the attempt fails. Staging rows left
-   by a rollback are deleted by the next attempt before it stages
-   ([ADR 1](decisions/0001-publication.md) D1).
+   `row_count`, the transaction rolls back and the attempt fails; the attempt
+   then deletes its own staged rows. Overlapping attempts never touch each
+   other's staged rows ([ADR 1](decisions/0001-publication.md) D1).
 7. Append a `SUCCEEDED` or `FAILED` publish event to `lake.run_manifest`. A
    crash after step 6 commits but before this append is repaired by rerunning
    publish: step 4 takes the no-op path and the rerun appends the event.
@@ -414,7 +414,7 @@ raw tables without filtering rows (D4), the audit rules (D5) and the scalable
 | Match | One matcher task fails | Other slices intact | Rerun that task only; it replaces its own slice *[Proposed — confirm with Members 1 and 2]* |
 | Match | Concurrent commit conflict | Losing commit not applied | Iceberg retries the commit or the task reruns; HDFS concurrency unverified *[Open (Member 1)]* |
 | Publish | Audit fails | Nothing in PostgreSQL; `FAILED` event | Nothing was published *[Decided (Member 3)]*; fix upstream and rerun, under r or a new `run_id` per the immutable-run convention *[Proposed — confirm with all stage owners]* |
-| Publish | JDBC staging write fails | Partial staging rows, invisible to the app | Rerun deletes run r's staged rows, then restages *[Decided (Member 3)]* |
+| Publish | JDBC staging write fails | Partial staging rows of that attempt, invisible to the app | The attempt deletes its own staged rows; a rerun stages as a new attempt, and the swap deletes all of r's staged rows once r publishes (ADR 1 D1) *[Decided (Member 3)]* |
 | Publish | Transaction fails or aborts | PostgreSQL rolls back; previous run still latest | Rerun from step 4 *[Decided (Member 3)]* |
 | Publish | After commit, before manifest append | Run published, no event | Rerun takes the same-digest no-op path and appends the event *[Decided (Member 3)]* |
 | Publish | Different digest for a published `run_id` | Published run unchanged; `FAILED` event | Use a new `run_id` *[Decided (Member 3)]* |
