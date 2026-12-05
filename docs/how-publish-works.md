@@ -331,21 +331,26 @@ measurements, not Dataproc measurements.
 
 | Rows | Partitions | Seconds | Rows returned to the driver |
 | --- | --- | --- | --- |
-| 1M | 4 | 14.9 | 1 |
-| 2M | 8 | 28.5 | 1 |
-| 4M | 16 | 57.3 | 1 |
-| 8M | 32 | 111.1 | 1 |
+| 1M | 4 | 12.2 | 1 |
+| 2M | 8 | 24.5 | 1 |
+| 4M | 16 | 53.6 | 1 |
+| 8M | 32 | 106.6 | 1 |
 
 What the implementation showed:
 
-- **Time grows linearly with rows:** about 14 seconds per million rows on
-  2 cores, about three times the prototype. Each row now has twelve columns
-  to encode instead of four. This run did not profile where the extra time
-  goes.
+- **Time grows linearly with rows:** about 12 to 13 seconds per million rows
+  on 2 cores, about two and a half times the prototype. Each row now has
+  twelve columns to encode instead of four. This run did not profile where
+  the extra time goes.
+- **Arrow batches help a little.** An earlier version of the implementation
+  read the batches through pandas (`mapInPandas`) and took 14.9, 28.5, 57.3
+  and 111.1 seconds for the same sizes. Reading them as Arrow record batches
+  (`mapInArrow`) saves 4 to 18 percent, so the pandas conversion was not the
+  main cost. Both versions gave the same digest at every size.
 - **The driver received one row** in every run.
 - **The plan matches section 4.4:** `explain()` printed one
   `Exchange SinglePartition` between the partial and the final aggregate,
-  over `MapInPandas _hash_batches`.
+  over `PythonMapInArrow _hash_batches`.
 
 Limits of this evidence: in `local` mode the executors and the driver share
 one JVM, so it cannot show driver memory separately. Each size ran once, so
