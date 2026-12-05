@@ -14,7 +14,6 @@ from pyspark.sql import functions as sf
 from common.contracts import schema, spark_schema
 
 PUBLISHED_MATCHER = "lsh"
-MATCH_COLUMNS = tuple(schema("lake.matches")["properties"])
 _NULLABLE_SCORES = ("semantic_score", "skill_score", "experience_score")
 _REQUIRED_SCORES = ("final_score", "score_low", "score_high")
 _REQUIRED_TEXT = ("run_id", "job_id", "candidate_id", "matcher", "computed_at")

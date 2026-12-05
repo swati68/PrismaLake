@@ -7,10 +7,17 @@
 3. Job hash: SHA-256 of the job's row hashes (hex), one per line, in
    `(rank, candidate_id, row hash)` order; the row hash breaks ties, so rows that
    share a rank and candidate still give one digest.
-4. Run digest: SHA-256 of the `"<job_id>:<job hash>\\n"` lines sorted by `job_id`.
+4. Bucket: the first two hex characters of SHA-256(`job_id`, UTF-8), 256 buckets.
+5. Bucket hash: SHA-256 of the bucket's `"<job_id>:<job hash>"` lines, sorted by
+   `job_id` and joined by `"\\n"`.
+6. Run digest: SHA-256 of the `"<bucket>:<bucket hash>"` lines of the non-empty
+   buckets, sorted by bucket and joined by `"\\n"`. A run with no rows has no
+   buckets, so its digest is SHA-256 of zero bytes (`EMPTY_RUN_DIGEST`).
 
-The pure-Python path and the Spark path share `encode_row_canonically`, so Spark's
-own JSON and float formatting never affect the digest.
+The pure-Python path and the Spark path share every hashing function, so Spark's
+own JSON and float formatting never affect the digest. The Spark path hashes jobs
+and buckets on executors; at most 256 bucket hashes reach the driver, however many
+jobs the run has.
 """
 
 from __future__ import annotations
@@ -33,6 +40,9 @@ _NULLABLE = {
 }
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _COMPUTED_AT_MICROS = "computed_at_micros"
+_BUCKET_HEX_CHARACTERS = 2
+BUCKET_COUNT = 16**_BUCKET_HEX_CHARACTERS
+EMPTY_RUN_DIGEST = hashlib.sha256(b"").hexdigest()
 
 
 class MatchTypeError(TypeError):
@@ -60,13 +70,16 @@ def compute_run_digest_from_rows(rows: Iterable[Mapping]) -> str:
     rows_by_job = defaultdict(list)
     for row in rows:
         rows_by_job[row["job_id"]].append(row)
-    return combine_job_hashes(
-        (job_id, hash_job_rows(job_rows)) for job_id, job_rows in rows_by_job.items()
+    job_hashes_by_bucket = defaultdict(list)
+    for job_id, job_rows in rows_by_job.items():
+        job_hashes_by_bucket[assign_bucket(job_id)].append((job_id, hash_job_rows(job_rows)))
+    return combine_bucket_hashes(
+        (bucket, hash_bucket(job_hashes)) for bucket, job_hashes in job_hashes_by_bucket.items()
     )
 
 
 def compute_run_digest(frame) -> str:
-    """Digest a Spark DataFrame of matches; only `(job_id, job_hash)` reaches the driver.
+    """Digest a Spark DataFrame of matches; at most 256 `(bucket, bucket_hash)` rows reach the driver.
 
     UTC guarantee: `computed_at` leaves Spark as `unix_micros(computed_at)`, the
     instant's microseconds since the epoch, which does not depend on the session
@@ -81,9 +94,12 @@ def compute_run_digest(frame) -> str:
     ]
     prepared = frame.select(*columns, sf.unix_micros("computed_at").alias(_COMPUTED_AT_MICROS))
     job_hashes = prepared.groupBy("job_id").applyInPandas(
-        _hash_job_frame, schema="job_id STRING, job_hash STRING"
+        _hash_job_frame, schema="bucket STRING, job_id STRING, job_hash STRING"
     )
-    return combine_job_hashes((row.job_id, row.job_hash) for row in job_hashes.collect())
+    bucket_hashes = job_hashes.groupBy("bucket").applyInPandas(
+        _hash_bucket_frame, schema="bucket STRING, bucket_hash STRING"
+    )
+    return combine_bucket_hashes((row.bucket, row.bucket_hash) for row in bucket_hashes.collect())
 
 
 def hash_job_rows(rows: Iterable[Mapping]) -> str:
@@ -92,14 +108,26 @@ def hash_job_rows(rows: Iterable[Mapping]) -> str:
         (row["rank"], row["candidate_id"], hashlib.sha256(encode_row_canonically(row)).hexdigest())
         for row in rows
     ]
-    row_hashes = "\n".join(row_hash for _, _, row_hash in sorted(hashed))
-    return hashlib.sha256(row_hashes.encode("utf-8")).hexdigest()
+    return _hash_lines(row_hash for _, _, row_hash in sorted(hashed))
 
 
-def combine_job_hashes(job_hashes: Iterable[tuple[str, str]]) -> str:
-    """Combine `(job_id, job_hash)` pairs into the run digest, sorted by `job_id`."""
-    lines = "".join(f"{job_id}:{job_hash}\n" for job_id, job_hash in sorted(job_hashes))
-    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+def assign_bucket(job_id: str) -> str:
+    """Return the job's bucket: the first two hex characters of SHA-256 of its ID."""
+    return hashlib.sha256(job_id.encode("utf-8")).hexdigest()[:_BUCKET_HEX_CHARACTERS]
+
+
+def hash_bucket(job_hashes: Iterable[tuple[str, str]]) -> str:
+    """Hash one bucket's `(job_id, job_hash)` pairs, sorted by `job_id`."""
+    return _hash_lines(f"{job_id}:{job_hash}" for job_id, job_hash in sorted(job_hashes))
+
+
+def combine_bucket_hashes(bucket_hashes: Iterable[tuple[str, str]]) -> str:
+    """Combine the non-empty buckets' `(bucket, bucket_hash)` pairs into the run digest."""
+    return _hash_lines(f"{bucket}:{bucket_hash}" for bucket, bucket_hash in sorted(bucket_hashes))
+
+
+def _hash_lines(lines: Iterable[str]) -> str:
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
 def _canonical_value(name: str, value):
@@ -156,7 +184,19 @@ def _hash_job_frame(job_frame):
 
     records = job_frame.astype(object).where(job_frame.notna(), None).to_dict("records")
     rows = [_row_from_record(record) for record in records]
-    return pd.DataFrame({"job_id": [rows[0]["job_id"]], "job_hash": [hash_job_rows(rows)]})
+    job_id = rows[0]["job_id"]
+    return pd.DataFrame(
+        {"bucket": [assign_bucket(job_id)], "job_id": [job_id], "job_hash": [hash_job_rows(rows)]}
+    )
+
+
+def _hash_bucket_frame(bucket_frame):
+    import pandas as pd
+
+    job_hashes = zip(bucket_frame["job_id"], bucket_frame["job_hash"], strict=True)
+    return pd.DataFrame(
+        {"bucket": [bucket_frame["bucket"].iloc[0]], "bucket_hash": [hash_bucket(job_hashes)]}
+    )
 
 
 def _row_from_record(record: dict) -> dict:

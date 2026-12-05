@@ -1,9 +1,16 @@
+import hashlib
 import random
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from common.digest import MatchTypeError, compute_run_digest_from_rows, encode_row_canonically
+from common.digest import (
+    EMPTY_RUN_DIGEST,
+    MatchTypeError,
+    assign_bucket,
+    compute_run_digest_from_rows,
+    encode_row_canonically,
+)
 
 
 def build_match(job: int, rank: int, **changes) -> dict:
@@ -120,3 +127,36 @@ def test_canonical_row_accepts_integer_scores_as_floats():
     assert encode_row_canonically(build_match(1, 1, score_high=1)) == encode_row_canonically(
         build_match(1, 1, score_high=1.0)
     )
+
+
+def sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def test_run_digest_follows_the_two_level_bucket_definition():
+    # Written out from the definition, independently of the module's helpers.
+    job_hashes = {}
+    for job_id in sorted({row["job_id"] for row in ROWS}):
+        job_rows = sorted(
+            (row for row in ROWS if row["job_id"] == job_id),
+            key=lambda row: (row["rank"], row["candidate_id"]),
+        )
+        row_hashes = [hashlib.sha256(encode_row_canonically(row)).hexdigest() for row in job_rows]
+        job_hashes[job_id] = sha256_hex("\n".join(row_hashes))
+    buckets = {}
+    for job_id, job_hash in sorted(job_hashes.items()):
+        buckets.setdefault(sha256_hex(job_id)[:2], []).append(f"{job_id}:{job_hash}")
+    bucket_lines = [
+        f"{bucket}:{sha256_hex(chr(10).join(lines))}" for bucket, lines in buckets.items()
+    ]
+    expected = sha256_hex("\n".join(sorted(bucket_lines)))
+    assert compute_run_digest_from_rows(ROWS) == expected
+
+
+def test_empty_run_digest_is_the_sha256_of_no_bytes():
+    assert compute_run_digest_from_rows([]) == EMPTY_RUN_DIGEST == hashlib.sha256(b"").hexdigest()
+
+
+def test_bucket_is_the_first_two_hex_characters_of_the_job_id_hash():
+    assert assign_bucket("job_001") == sha256_hex("job_001")[:2]
+    assert len({assign_bucket(f"job_{index}") for index in range(5000)}) == 256

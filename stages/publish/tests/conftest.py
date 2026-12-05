@@ -13,7 +13,7 @@ from common.spark import create_spark
 from common.tables import append_rows, initialize_lake
 from scripts.load_fixtures import seed_lake, seed_postgres
 from scripts.validate_fixtures import validate_fixtures
-from stages.publish.serving import STAGING_TABLE
+from stages.publish.serving import staging_table_name
 
 
 @pytest.fixture(scope="session")
@@ -60,8 +60,9 @@ def remove_test_runs(spark, config, run_ids: list[str]) -> None:
     with connect(config, "bootstrap") as connection:
         tables = [table_name(config, "prismalake.matches")]
         tables.append(table_name(config, "prismalake.published_runs"))
-        if connection.execute("SELECT to_regclass(%s)", (STAGING_TABLE,)).fetchone()[0]:
-            tables.append(STAGING_TABLE)
+        staging = staging_table_name(config)
+        if connection.execute("SELECT to_regclass(%s)", (staging,)).fetchone()[0]:
+            tables.append(staging)
         for table in tables:
             connection.execute(
                 sql.SQL("DELETE FROM {} WHERE run_id = ANY(%s)").format(
