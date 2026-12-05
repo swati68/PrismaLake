@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from common.digest import compute_payload_digest_from_rows, encode_row_canonically
+from common.digest import MatchTypeError, compute_run_digest_from_rows, encode_row_canonically
 
 
 def build_match(job: int, rank: int, **changes) -> dict:
@@ -30,29 +30,27 @@ ROWS = [build_match(job, rank) for job in range(1, 4) for rank in range(1, 6)]
 def test_digest_ignores_row_order():
     shuffled = list(ROWS)
     random.Random(7).shuffle(shuffled)
-    assert compute_payload_digest_from_rows(shuffled) == compute_payload_digest_from_rows(ROWS)
+    assert compute_run_digest_from_rows(shuffled) == compute_run_digest_from_rows(ROWS)
 
 
 def test_digest_changes_when_one_score_changes():
     changed = [*ROWS[:-1], {**ROWS[-1], "skill_score": 0.81}]
-    assert compute_payload_digest_from_rows(changed) != compute_payload_digest_from_rows(ROWS)
+    assert compute_run_digest_from_rows(changed) != compute_run_digest_from_rows(ROWS)
 
 
 def test_digest_distinguishes_null_from_zero():
     with_null = [*ROWS[:-1], {**ROWS[-1], "experience_score": None}]
     with_zero = [*ROWS[:-1], {**ROWS[-1], "experience_score": 0.0}]
-    assert compute_payload_digest_from_rows(with_null) != compute_payload_digest_from_rows(
-        with_zero
-    )
+    assert compute_run_digest_from_rows(with_null) != compute_run_digest_from_rows(with_zero)
 
 
 def test_digest_treats_the_same_instant_at_different_offsets_as_equal():
     offset = timezone(timedelta(hours=3))
     shifted = [{**row, "computed_at": row["computed_at"].astimezone(offset)} for row in ROWS]
     as_text = [{**row, "computed_at": "2026-11-18T03:00:00+03:00"} for row in ROWS]
-    expected = compute_payload_digest_from_rows(ROWS)
-    assert compute_payload_digest_from_rows(shifted) == expected
-    assert compute_payload_digest_from_rows(as_text) == expected
+    expected = compute_run_digest_from_rows(ROWS)
+    assert compute_run_digest_from_rows(shifted) == expected
+    assert compute_run_digest_from_rows(as_text) == expected
 
 
 @pytest.mark.parametrize(
@@ -60,7 +58,7 @@ def test_digest_treats_the_same_instant_at_different_offsets_as_equal():
 )
 def test_digest_rejects_naive_timestamps(naive):
     with pytest.raises(ValueError, match="time zone"):
-        compute_payload_digest_from_rows([build_match(1, 1, computed_at=naive)])
+        compute_run_digest_from_rows([build_match(1, 1, computed_at=naive)])
 
 
 def test_canonical_row_uses_sorted_keys_shortest_floats_and_utc_microseconds():
@@ -83,3 +81,39 @@ def test_canonical_row_requires_every_contract_column():
     del row["score_low"]
     with pytest.raises(ValueError, match="score_low"):
         encode_row_canonically(row)
+
+
+def test_digest_is_deterministic_when_rows_tie_on_rank_and_candidate():
+    first = build_match(1, 1, final_score=0.85)
+    second = build_match(1, 1, final_score=0.86, score_high=0.95)
+    expected = compute_run_digest_from_rows([first, second, *ROWS])
+    for seed in range(5):
+        shuffled = [first, second, *ROWS]
+        random.Random(seed).shuffle(shuffled)
+        assert compute_run_digest_from_rows(shuffled) == expected
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("rank", 1.0),
+        ("rank", True),
+        ("rank", "1"),
+        ("rank", None),
+        ("job_id", 1),
+        ("candidate_id", None),
+        ("final_score", "0.85"),
+        ("final_score", True),
+        ("semantic_score", "0.9"),
+        ("computed_at", 1_700_000_000),
+    ],
+)
+def test_canonical_row_rejects_wrong_types(column, value):
+    with pytest.raises(MatchTypeError, match=column):
+        encode_row_canonically({**build_match(1, 1), column: value})
+
+
+def test_canonical_row_accepts_integer_scores_as_floats():
+    assert encode_row_canonically(build_match(1, 1, score_high=1)) == encode_row_canonically(
+        build_match(1, 1, score_high=1.0)
+    )

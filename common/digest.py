@@ -5,7 +5,8 @@
    UTC ISO-8601 with microseconds, encoded as UTF-8.
 2. Row hash: SHA-256 of the canonical row.
 3. Job hash: SHA-256 of the job's row hashes (hex), one per line, in
-   `(rank, candidate_id)` order.
+   `(rank, candidate_id, row hash)` order; the row hash breaks ties, so rows that
+   share a rank and candidate still give one digest.
 4. Run digest: SHA-256 of the `"<job_id>:<job hash>\\n"` lines sorted by `job_id`.
 
 The pure-Python path and the Spark path share `encode_row_canonically`, so Spark's
@@ -27,8 +28,18 @@ MATCH_COLUMNS = tuple(schema("lake.matches")["properties"])
 _SPARK_TYPES = {
     name: spec["x-spark-type"] for name, spec in schema("lake.matches")["properties"].items()
 }
+_NULLABLE = {
+    name for name, spec in schema("lake.matches")["properties"].items() if "null" in spec["type"]
+}
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _COMPUTED_AT_MICROS = "computed_at_micros"
+
+
+class MatchTypeError(TypeError):
+    """A match value has a type its contract column does not allow; it is never converted."""
+
+    def __init__(self, name: str, value):
+        super().__init__(f"{name} cannot hold {type(value).__name__} value {value!r}")
 
 
 def encode_row_canonically(row: Mapping) -> bytes:
@@ -44,7 +55,7 @@ def encode_row_canonically(row: Mapping) -> bytes:
     return text.encode("utf-8")
 
 
-def compute_payload_digest_from_rows(rows: Iterable[Mapping]) -> str:
+def compute_run_digest_from_rows(rows: Iterable[Mapping]) -> str:
     """Digest plain rows in one process; for fixtures, tests and small inputs."""
     rows_by_job = defaultdict(list)
     for row in rows:
@@ -54,7 +65,7 @@ def compute_payload_digest_from_rows(rows: Iterable[Mapping]) -> str:
     )
 
 
-def compute_payload_digest(frame) -> str:
+def compute_run_digest(frame) -> str:
     """Digest a Spark DataFrame of matches; only `(job_id, job_hash)` reaches the driver.
 
     UTC guarantee: `computed_at` leaves Spark as `unix_micros(computed_at)`, the
@@ -76,11 +87,12 @@ def compute_payload_digest(frame) -> str:
 
 
 def hash_job_rows(rows: Iterable[Mapping]) -> str:
-    """Hash one job's rows in `(rank, candidate_id)` order."""
-    ordered = sorted(rows, key=lambda row: (row["rank"], row["candidate_id"]))
-    row_hashes = "\n".join(
-        hashlib.sha256(encode_row_canonically(row)).hexdigest() for row in ordered
-    )
+    """Hash one job's rows in `(rank, candidate_id, row hash)` order."""
+    hashed = [
+        (row["rank"], row["candidate_id"], hashlib.sha256(encode_row_canonically(row)).hexdigest())
+        for row in rows
+    ]
+    row_hashes = "\n".join(row_hash for _, _, row_hash in sorted(hashed))
     return hashlib.sha256(row_hashes.encode("utf-8")).hexdigest()
 
 
@@ -92,15 +104,25 @@ def combine_job_hashes(job_hashes: Iterable[tuple[str, str]]) -> str:
 
 def _canonical_value(name: str, value):
     if value is None:
-        return None
+        if name in _NULLABLE:
+            return None
+        raise MatchTypeError(name, value)
     spark_type = _SPARK_TYPES[name]
     if spark_type == "TIMESTAMP":
+        if not isinstance(value, str | datetime):
+            raise MatchTypeError(name, value)
         return _utc_text(value)
     if spark_type == "DOUBLE":
+        if isinstance(value, bool) or not isinstance(value, float | int):
+            raise MatchTypeError(name, value)
         return _finite_float(name, value)
     if spark_type == "INT":
-        return int(value)
-    return str(value)
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise MatchTypeError(name, value)
+        return value
+    if not isinstance(value, str):
+        raise MatchTypeError(name, value)
+    return value
 
 
 def _finite_float(name: str, value) -> float:
@@ -138,7 +160,14 @@ def _hash_job_frame(job_frame):
 
 
 def _row_from_record(record: dict) -> dict:
-    row = {name: value for name, value in record.items() if name != _COMPUTED_AT_MICROS}
+    row = {
+        name: _python_scalar(value) for name, value in record.items() if name != _COMPUTED_AT_MICROS
+    }
     micros = record[_COMPUTED_AT_MICROS]
     row["computed_at"] = None if micros is None else _EPOCH + timedelta(microseconds=int(micros))
     return row
+
+
+def _python_scalar(value):
+    # pandas may hand back NumPy scalars; .item() gives the Python value of the same type.
+    return value.item() if hasattr(value, "item") else value
