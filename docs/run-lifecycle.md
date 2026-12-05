@@ -303,8 +303,9 @@ shared convention. *[Proposed — confirm with all stage owners]*
   after publish. *[Decided (Member 3)]* in
   [ADR 2](decisions/0002-analysis-scope.md).
 - **Step order, rerun behavior, chart tooling and export locations:**
-  *[Open (Member 3)]*. Proxy group definitions need agreement with Members 1
-  and 2; Member 3 proposes them. *[Open (Member 3)]*
+  *[Open (Member 3)]*. Proxy groups: *[Decided (Member 3)]* in
+  [ADR 4](decisions/0004-proxy-groups.md); Members 1 and 2 confirm them in
+  review.
 - **Manifest event:** `stage = 'analyze'`. *[PLAN]* for the event; its
   `input_snapshot_id` meaning is *[Open (Member 3)]*.
 

@@ -14,8 +14,10 @@ contributes report sections; Member 1 retains ownership of the benchmark harness
   group's share of top-50 slots versus the candidate pool, and visibility gains
   or losses between semantic and keyword matchers. Trace one anonymized
   individual for every key finding.
-- Agree on proxies and their groups by Day 2: experience, category, profile length,
-  English level if available. Djinni has no demographic data. Disclose
+- Proxies and their groups (experience, category, profile length, English
+  level) are defined in [ADR 4](../docs/decisions/0004-proxy-groups.md), with
+  the reasons in [how analysis works](../docs/how-analysis-works.md). Djinni
+  has no demographic data. Disclose
   single-country/IT-only limits; do not present proxies as demographic labels.
 - Chart actual benchmark evidence: Member 1 owns B1/B2/B3 and the harness;
   Member 2 owns B4; Members 1 and 3 share B5. Do not duplicate their harnesses or
