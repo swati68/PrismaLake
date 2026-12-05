@@ -10,9 +10,10 @@ written for the team and for the report. The binding rules are in
 > **Status, 2026-12-05.** Sections 1–3 describe the implemented stage. The
 > digest in section 4 is the **proposed** sum-based design (open question Q9,
 > to be recorded in ADR 1 D6). The branch `ashley/publish` currently
-> implements the earlier bucketed digest, described in section 4.4 for
-> comparison. Every performance figure below is an **estimate** until it is
-> measured (section 6).
+> implements the earlier bucketed digest, described in section 4.6 for
+> comparison. Section 6.1 reports laptop measurements of a prototype of the
+> sum-based digest; every other performance figure is an **estimate** until
+> it is measured on Dataproc (section 6).
 
 ## 1. Purpose
 
@@ -142,7 +143,59 @@ word is below 2^32, and 10^38 / 2^32 is about 2.3 × 10^28 rows.
 In the implementation, the nine aggregates can join the audit's existing
 aggregation, so steps 1 and 2 read the run once.
 
-### 4.4 Why not the current or simpler designs
+### 4.4 Where the partial results go
+
+The partial results never reach the driver. A DataFrame aggregation without
+`GROUP BY` runs in three steps. The physical plan below was printed with
+`explain()` in the local Spark 3.5.5 container, and it is abridged:
+
+```text
+HashAggregate  keys=[]  functions=[count(1), sum(w0) … sum(w7)]           3. final merge, one task
++- Exchange SinglePartition, ENSURE_REQUIREMENTS                          2. move partial results
+   +- HashAggregate  keys=[]  functions=[partial_count(1), partial_sum(w0) … ]  1. one per task
+      +- MapInPandas  hash_rows(...)                                      row hashes
+```
+
+1. **Partial aggregate, in every task.** Each task adds its own rows into one
+   partial result of nine numbers, on the executor that holds the partition.
+2. **`Exchange SinglePartition`.** Spark sends only those small partial
+   results, never the rows, to one task. Spark's `EnsureRequirements` rule
+   inserts this exchange because a final aggregate without grouping keys
+   requires all its input in one partition.
+3. **Final aggregate, in one task on an executor.** That task adds the partial
+   results together. The driver receives the one result row.
+
+The risk is the older RDD API, not DataFrames. `RDD.aggregate`, `fold` and
+`reduce` send every partition's partial result to the driver, which merges
+them one after another. Spark's own issue tracker describes this as a driver
+bottleneck: [SPARK-36419](https://issues.apache.org/jira/browse/SPARK-36419)
+moved the last merge of `treeAggregate` off the driver in Spark 3.3, and
+[Cloudera's tuning guide](https://docs.cloudera.com/cdp-private-cloud-base/7.1.8/tuning-spark/topics/spark-admin-when-to-add-a-shuffle-transformation.html)
+warns that this merge "can quickly become bottlenecked on a single thread in
+the driver". **Rule for this code:** compute the digest with a DataFrame
+`.agg(...)`, never with an RDD `reduce`, `fold` or `aggregate`, and never with
+`collect` on the hashed rows.
+
+### 4.5 How other systems solve the same problem
+
+Established systems use the design proposed here: hash each row, combine the
+hashes with an operation in which order does not matter, and return one value.
+
+| System | Method | What it shows |
+| --- | --- | --- |
+| [Snowflake `HASH_AGG`](https://docs.snowflake.com/en/sql-reference/functions/hash_agg) | Aggregate hash of whole tables, without sorting | The same result in any row order; duplicate rows count; documented as faster than comparing sorted lists |
+| [Trino `checksum()`](https://trino.io/docs/current/functions/aggregate.html) | "Order-insensitive checksum" aggregate function | A built-in aggregate for exactly this job |
+| [data-diff (Datafold)](https://data-diff.readthedocs.io/en/latest/technical-explanation.html) | `count(*)` plus the sum of an MD5-derived integer per row | The same "count plus sums" shape as ours; it runs inside the database, so only aggregate values cross the network |
+| [Lin 2013, *Monoidify!*](https://arxiv.org/abs/1304.7544) | MapReduce design principle | If the partial result is a monoid, map-side combining is always correct |
+
+The last row is the theoretical basis. A **monoid** is a set of values with an
+associative way to combine two of them and an identity value. The digest's
+partial result (a count and eight sums, combined by addition, identity all
+zeros) is a commutative monoid. That is why Spark may combine it on each
+executor before anything moves, and why the result is the same on any machine,
+with any number of executors and any partitioning.
+
+### 4.6 Why not the current or simpler designs
 
 | Design | Rows shuffled between machines | Reaches the driver | Problem |
 | --- | --- | --- | --- |
@@ -181,14 +234,33 @@ What this means:
 - **The same code gives the same digest on any machine.** A laptop with
   `local[2]` and a Dataproc cluster with 8 executors compute identical sums,
   because addition does not depend on how the rows are split.
+- **The final merge task stays small.** It receives P partial results. In
+  Spark's plan each one is 17 fields (the count, and a sum plus an
+  "is empty" flag for each of the eight words), about 200 bytes. At about
+  1,000 partitions (100x) that is roughly 200 KB for one task.
+- **The one driver cost that grows is scheduling.** The driver schedules P
+  tasks. Every Spark job that reads the run pays this cost, so the digest adds
+  nothing to it. Published measurements put the Spark scheduler at about
+  1,500 task launches per second
+  ([Gittens et al. 2016, citing Ousterhout et al.](https://arxiv.org/pdf/1607.01335)),
+  and [AWS's Glue tuning guide](https://docs.aws.amazon.com/prescriptive-guidance/latest/tuning-aws-glue-for-apache-spark/parallelize-tasks.html)
+  warns that an excessive number of partitions loads the driver. Iceberg's read
+  split size (about 128 MB per task) keeps P proportional to the data size.
+- **A further step exists if ever needed.** If P reached hundreds of
+  thousands, a two-level merge (`treeAggregate`-style: combine groups of
+  partial results first, then the groups) would spread the final merge.
+  PrismaLake's 100x scale is far below that.
+- **No overflow, no floating-point drift.** The sums are exact
+  `DECIMAL(38,0)`, not floating point, so they cannot overflow before about
+  2.3 × 10^28 rows, and every machine gets the same digits.
 
 Rough sizes (estimates, to be measured):
 
-| Scale | Rows N | Partial results moved (P × 9 numbers) | Reaches the driver |
+| Scale | Rows N | Partial results moved (P × about 200 bytes) | Reaches the driver |
 | --- | --- | --- | --- |
 | 1x | about 7.1M | tens of partitions, a few KB | one row of nine numbers |
 | 10x | about 71M | hundreds of partitions, tens of KB | one row of nine numbers |
-| 100x | about 710M | about a thousand partitions, under 100 KB | one row of nine numbers |
+| 100x | about 710M | about a thousand partitions, about 200 KB | one row of nine numbers |
 
 The part that does grow with N outside Spark is PostgreSQL: staging and the
 swap write every published row. This is the PLAN's architecture: PostgreSQL
@@ -216,6 +288,40 @@ alongside it:
 4. **Honest reporting.** Report measured numbers as measured, estimates as
    estimates, and synthetic 10x/100x data as synthetic (root AGENTS.md).
 
+### 6.1 First measurements: a laptop prototype (2026-12-05)
+
+Before implementation, a throwaway prototype of the sum-based digest ran in
+the local Spark container (Spark 3.5.5, `local[2]`, so 2 cores). It hashed
+synthetic rows of four columns (`id`, `job_id`, `score`, `rank`) as compact
+JSON with SHA-256 in `mapInPandas`, and summed eight 32-bit words as
+`DECIMAL(38,0)`. These rows are smaller than the twelve contract columns, so
+real rows will cost more per row.
+
+| Rows | Partitions | Seconds | Rows returned to the driver |
+| --- | --- | --- | --- |
+| 1M | 4 | 4.8 | 1 |
+| 2M | 8 | 11.4 | 1 |
+| 4M | 16 | 21.1 | 1 |
+| 8M | 32 | 39.2 | 1 |
+
+What the prototype showed:
+
+- **Time grows linearly with rows:** about 5 seconds per million rows on
+  2 cores.
+- **The result does not depend on partitioning:** 200,000 rows in 1, 5 and
+  37 partitions, and in shuffled order, gave the same nine numbers.
+- **A duplicated row changes the result,** so a duplicate is detected.
+- **The driver received one row** in every run, whatever the size.
+- **Python encoding stays.** A version with Spark's built-in
+  `sha2(to_json(...))` and `conv` was slower (10.4 s at 1M, 64.9 s at 8M
+  rows). Keeping the Python encoder also keeps the pure-Python version and the
+  Spark version identical by construction.
+
+Limits of this evidence: in `local` mode the executors and the driver share
+one JVM, so it cannot show driver memory separately. The plan shape is the
+same on Dataproc, but the 1x, 10x and 100x numbers still need B2 and B3 runs
+on the cluster with the real contract columns.
+
 ## 7. Limits
 
 - **Accidental change, not attack.** An unkeyed additive hash reliably detects
@@ -224,6 +330,14 @@ alongside it:
   find different content with the same sums. Clarke et al. prove resistance
   to that only with a secret key. Publish uses the digest to tell a retry
   from changed content inside a trusted pipeline, so this is acceptable.
+  If resistance to deliberate collisions were ever required, Facebook's
+  LtHash ([Lewi et al. 2019](https://eprint.iacr.org/2019/227);
+  [engineering post](https://engineering.fb.com/2019/03/01/security/homomorphic-hashing/))
+  keeps the same add-the-parts design and is collision-resistant without a
+  key, with at least 200 bits of security. Its state is 1,024 numbers of
+  16 bits (2 KB) instead of nine, still fixed whatever the data size, so the
+  scaling argument is unchanged. We record it as a possible
+  upgrade and do not build it.
 - **Deletions after publication** stay visible until the next published run
   ([#31](https://github.com/swati68/PrismaLake/issues/31)).
 - **Fixture ledger.** The committed fixture ledger uses the old fixture-script
@@ -248,3 +362,19 @@ alongside it:
 - Google Data Validation Tool: aggregate table hash with `bit_xor` of row
   hashes.
   [google-pso-data-validator 1.2.0](https://pypi.org/project/google-pso-data-validator/1.2.0)
+- Snowflake: `HASH_AGG`, an order-independent aggregate hash of a table.
+  [Documentation](https://docs.snowflake.com/en/sql-reference/functions/hash_agg)
+- Trino: `checksum()`, an order-insensitive checksum aggregate.
+  [Aggregate functions](https://trino.io/docs/current/functions/aggregate.html)
+- J. Lin, *Monoidify! Monoids as a Design Principle for Efficient MapReduce
+  Algorithms*, 2013. [arXiv:1304.7544](https://arxiv.org/abs/1304.7544)
+- Apache Spark: the last merge of `treeAggregate` moved from the driver to an
+  executor.
+  [SPARK-36419](https://issues.apache.org/jira/browse/SPARK-36419);
+  [Cloudera: when to add a shuffle](https://docs.cloudera.com/cdp-private-cloud-base/7.1.8/tuning-spark/topics/spark-admin-when-to-add-a-shuffle-transformation.html)
+- Spark scheduler throughput: A. Gittens et al., *Matrix Factorization at
+  Scale*, 2016. [arXiv:1607.01335](https://arxiv.org/pdf/1607.01335);
+  [AWS Glue: parallelize tasks](https://docs.aws.amazon.com/prescriptive-guidance/latest/tuning-aws-glue-for-apache-spark/parallelize-tasks.html)
+- K. Lewi, W. Kim, I. Maykov, S. Weis, *Securing Update Propagation with
+  Homomorphic Hashing*, 2019 (LtHash).
+  [IACR ePrint 2019/227](https://eprint.iacr.org/2019/227)
