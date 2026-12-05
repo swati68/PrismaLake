@@ -73,7 +73,7 @@ experience proxy, and one band as one proxy group.
 | staging | The staging table (by default `prismalake.matches_staging`: the configured serving table name plus `_staging`): the PostgreSQL rows of a run written after the audit and before the swap; invisible to the application. | temp table, scratch |
 | published run | A run whose matches are visible to the application through `latest_matches`. Distinct from a run whose stages succeeded in the manifest. | live run, active run |
 | ledger | `prismalake.published_runs`: one row per published run with its five fields. | registry, publication log |
-| digest | `content_sha256`: a SHA-256 over a run's published rows, computed by `common/digest.py` from per-job and per-bucket hashes on executors ([ADR 1](decisions/0001-publication.md) D6). Same-digest retry is a no-op; a different digest for a published `run_id` is rejected. | checksum, fingerprint |
+| digest | `content_sha256`: a SHA-256 over a run's published rows, computed by `common/digest.py` from the count and sums of row-hash words on executors ([ADR 1](decisions/0001-publication.md) D6). Same-digest retry is a no-op; a different digest for a published `run_id` is rejected. | checksum, fingerprint |
 | serving table | `prismalake.matches`, the PostgreSQL table the application reads. | output table, results table |
 | latest matches | The `prismalake.latest_matches` view: matches of the published run with the highest `(published_at, run_id)`. | current matches, live view |
 

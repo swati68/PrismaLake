@@ -156,7 +156,7 @@ collected to the driver. Every rule must count zero:
 PostgreSQL constraints check the same rules again at insert time, as a second
 guard.
 
-### D6. Publication digest: canonical rows, per-job and per-bucket hashes on executors
+### D6. Publication digest: count and sums of row-hash words on executors
 
 `content_sha256` is computed by `common/digest.py`, closing
 [#11](https://github.com/swati68/PrismaLake/issues/11).
@@ -171,34 +171,44 @@ guard.
    The bytes are UTF-8. A value of the wrong type (a non-integer rank, a
    non-string ID, a naive timestamp) or a NaN score raises an error rather
    than being converted, so equal content always encodes to equal bytes.
-2. **Row hash:** SHA-256 of the canonical row.
-3. **Job hash**, computed on executors with one group per `job_id`: SHA-256 of
-   the job's row hashes (hex) in `(rank, candidate_id, row hash)` order,
-   joined by `"\n"` with no trailing newline. The row hash breaks ties, so
-   even rows the audit would reject hash in a fixed order.
-4. **Bucket**: the first two hex characters of SHA-256 of the `job_id`
-   (UTF-8), so there are at most 256 buckets.
-5. **Bucket hash**, computed on executors with one group per bucket: SHA-256
-   of the bucket's `"<job_id>:<job hash>"` lines sorted by `job_id`, joined by
-   `"\n"`.
-6. **Run digest**, computed on the driver: SHA-256 of the
-   `"<bucket>:<bucket hash>"` lines of the non-empty buckets, sorted by bucket
-   and joined by `"\n"`. An empty run digests to the SHA-256 of zero bytes.
+2. **Row hash:** SHA-256 of the canonical row, computed on executors with
+   `mapInPandas`, one Arrow batch at a time.
+3. **Eight words:** the row hash's 32 bytes read as eight big-endian unsigned
+   32-bit integers, `w_i = int.from_bytes(d[4*i:4*i+4], "big")`, i = 0…7.
+4. **One aggregation:** a DataFrame `.agg` of `count(*)` and the eight
+   `DECIMAL(38,0)` sums of `w_0` … `w_7`. Spark runs it as a partial
+   aggregate in every task, an `Exchange SinglePartition` that moves only
+   those partial results, and the final aggregate in one executor task.
+5. **Run digest**, computed on the driver:
+   `sha256(f"{count}:{s0}:{s1}:{s2}:{s3}:{s4}:{s5}:{s6}:{s7}".encode("ascii")).hexdigest()`,
+   with each sum as a base-10 integer without leading zeros. An empty run
+   uses the same formula with count and sums 0; `EMPTY_RUN_DIGEST` is that
+   value. Spark's `sum` over no rows returns NULL, so the code coalesces it
+   to 0.
 
-At most 256 short lines (about 25 KB) reach the driver, whatever the size of
-the run: the same at 1x, 10x and 100x. A test fails if any collect returns
-more than 256 rows.
+**Driver load:** one row of nine numbers, the same at 1x, 10x and 100x.
+`tests/integration/test_digest_spark.py` fails if the digest collects more
+than one row, or if its plan has any exchange other than
+`Exchange SinglePartition`.
 
 The functions are `compute_run_digest(frame)` (Spark) and
-`compute_run_digest_from_rows(rows)` (pure Python). The pure-Python function produces the same digest from plain rows, for fixtures
-and tests. Both paths share the canonical encoding function.
+`compute_run_digest_from_rows(rows)` (pure Python). The pure-Python function
+produces the same digest from plain rows, for fixtures and tests. Both paths
+share the canonical encoding and the word split.
 
 **Why:**
-- The digest does not depend on row order or Spark partitioning.
-- The driver load is fixed (at most 256 lines). It does not grow with rows
-  or jobs.
+- No row moves between machines: no shuffle, no sort, no `GROUP BY`.
+- The partial result (a count and eight sums, combined by addition, identity
+  all zeros) is a commutative monoid, so any partitioning and any row order
+  give the same result.
+- The arithmetic is exact: each word is below 2^32, so `DECIMAL(38,0)` sums
+  stay exact up to about 10^38 / 2^32, or 2.3 × 10^28 rows.
+- A duplicated row changes the count and the sums, so it is detected.
 - Python is the only encoder, so Spark's own JSON and float formatting play no
   part.
+
+[How publish works §4.4–§4.5](../how-publish-works.md#44-where-the-partial-results-go)
+shows the physical plan and the systems that use the same design.
 
 **Rejected:**
 - Spark `to_json` + `sha2`: its formatting differs from Python's and between
@@ -207,6 +217,15 @@ and tests. Both paths share the canonical encoding function.
 - Collecting one line per job to the driver (the first version of this
   decision): about 142K lines at 1x but about 14M at 100x, so the driver load
   grew with the data.
+- Bucketed per-job/per-bucket hashes (second version): two full shuffles and
+  a sort per job, only to fix row order.
+- Folding the sums into the audit's aggregation: saves one linear read, but
+  couples `common/digest.py` to the publish audit; revisit if B2 shows the
+  extra read matters.
+
+**Limits:** the digest is unkeyed, so it detects accidental change but is not
+built against an attacker. LtHash is the upgrade path
+([how publish works §7](../how-publish-works.md#7-limits)).
 
 **Follow-up:** the fixture scripts still use their own `payload_digest`. They
 switch to `common/digest.py` after draft PR #29 merges, which is tracked in
@@ -287,5 +306,9 @@ a rerun recovers.
   [`LOCK` privileges](https://www.postgresql.org/docs/16/sql-lock.html);
   [`clock_timestamp()`](https://www.postgresql.org/docs/16/functions-datetime.html);
   [`CREATE TABLE ... LIKE`](https://www.postgresql.org/docs/16/sql-createtable.html)
+- [How publish works](../how-publish-works.md) §4–§7 (digest design, scaling
+  and sources); J. Lin, *Monoidify! Monoids as a Design Principle for
+  Efficient MapReduce Algorithms*, 2013,
+  [arXiv:1304.7544](https://arxiv.org/abs/1304.7544)
 - Michael Nygard,
   [Documenting architecture decisions](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions)

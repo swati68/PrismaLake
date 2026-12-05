@@ -7,13 +7,11 @@ written for the team and for the report. The binding rules are in
 [run lifecycle §6–§7](run-lifecycle.md); the operational command is in
 [stages/publish/README.md](../stages/publish/README.md).
 
-> **Status, 2026-12-05.** Sections 1–3 describe the implemented stage. The
-> digest in section 4 is the **proposed** sum-based design (open question Q9,
-> to be recorded in ADR 1 D6). The branch `ashley/publish` currently
-> implements the earlier bucketed digest, described in section 4.6 for
-> comparison. Section 6.1 reports laptop measurements of a prototype of the
-> sum-based digest; every other performance figure is an **estimate** until
-> it is measured on Dataproc (section 6).
+> **Status, 2026-12-05.** Sections 1–4 describe the implemented stage,
+> including the sum-based digest recorded in ADR 1 D6. Section 6.1 reports
+> laptop measurements of the prototype of that digest. Every other
+> performance figure is an **estimate** until it is measured on Dataproc
+> (section 6).
 
 ## 1. Purpose
 
@@ -98,7 +96,7 @@ The driver never holds match rows. It holds counts, one ledger row, and the
 The ledger row has exactly five fields: `run_id`, `published_at`,
 `input_snapshot_id`, `row_count` and `content_sha256`.
 
-## 4. The digest, step by step (proposed, Q9)
+## 4. The digest, step by step
 
 ### 4.1 Row hash, on the executors
 
@@ -140,8 +138,9 @@ hashes those nine numbers into the 64-character `content_sha256`.
 The sums use an exact type (`DECIMAL(38,0)`), so they never overflow: each
 word is below 2^32, and 10^38 / 2^32 is about 2.3 × 10^28 rows.
 
-In the implementation, the nine aggregates can join the audit's existing
-aggregation, so steps 1 and 2 read the run once.
+The digest runs its own aggregation, separate from the audit's, so steps 1
+and 2 each read the run once. ADR 1 D6 records why: folding the sums into the
+audit would save one read but couple `common/digest.py` to the publish audit.
 
 ### 4.4 Where the partial results go
 
@@ -153,7 +152,7 @@ The partial results never reach the driver. A DataFrame aggregation without
 HashAggregate  keys=[]  functions=[count(1), sum(w0) … sum(w7)]           3. final merge, one task
 +- Exchange SinglePartition, ENSURE_REQUIREMENTS                          2. move partial results
    +- HashAggregate  keys=[]  functions=[partial_count(1), partial_sum(w0) … ]  1. one per task
-      +- MapInPandas  hash_rows(...)                                      row hashes
+      +- MapInPandas  _hash_batches(...)                                  row hashes
 ```
 
 1. **Partial aggregate, in every task.** Each task adds its own rows into one
@@ -178,8 +177,9 @@ the driver". **Rule for this code:** compute the digest with a DataFrame
 
 ### 4.5 How other systems solve the same problem
 
-Established systems use the design proposed here: hash each row, combine the
-hashes with an operation in which order does not matter, and return one value.
+Established systems use the same design as this digest: hash each row,
+combine the hashes with an operation in which order does not matter, and
+return one value.
 
 | System | Method | What it shows |
 | --- | --- | --- |
@@ -195,14 +195,14 @@ zeros) is a commutative monoid. That is why Spark may combine it on each
 executor before anything moves, and why the result is the same on any machine,
 with any number of executors and any partitioning.
 
-### 4.6 Why not the current or simpler designs
+### 4.6 Why not the earlier or simpler designs
 
 | Design | Rows shuffled between machines | Reaches the driver | Problem |
 | --- | --- | --- | --- |
 | Collect all rows, sort, hash (fixture helper) | All, to the driver | All rows | Exhausts driver memory at scale |
 | One line per job (first version of ADR 1 D6) | All rows, grouped by job | About 142K lines at 1x, 14M at 100x | Driver load grows with the data |
-| Bucketed (current branch) | All rows twice: by job, then by bucket | At most 256 lines | Two full shuffles and a sort per job, only to get a fixed row order |
-| **Sum-based (proposed)** | **None** | **One row of nine numbers** | Detects accidental change; not built to resist a deliberate attacker (section 7) |
+| Bucketed (replaced 2026-12-05) | All rows twice: by job, then by bucket | At most 256 lines | Two full shuffles and a sort per job, only to get a fixed row order |
+| **Sum-based (implemented)** | **None** | **One row of nine numbers** | Detects accidental change; not built to resist a deliberate attacker (section 7) |
 | XOR of row hashes | None | One value | Two identical rows cancel out, so a duplicated row is not detected |
 
 ## 5. How each step scales with data size
