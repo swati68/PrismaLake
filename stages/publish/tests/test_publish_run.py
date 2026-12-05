@@ -1,7 +1,7 @@
 import psycopg
 import pytest
 from psycopg import sql
-from pyspark.sql import functions as F  # noqa: N812 (the PySpark convention)
+from pyspark.sql import functions as sf
 
 from common.config import table_name
 from common.contracts import schema, spark_rows, spark_schema, utc
@@ -78,7 +78,7 @@ def count_staged_rows(config, run_id: str) -> int:
 def fetch_publish_events(spark, config, run_id: str) -> list:
     manifest = read_table(spark, config, "lake.run_manifest")
     return (
-        manifest.where((F.col("run_id") == run_id) & (F.col("stage") == "publish"))
+        manifest.where((sf.col("run_id") == run_id) & (sf.col("stage") == "publish"))
         .orderBy("started_at")
         .collect()
     )
@@ -140,12 +140,11 @@ def test_same_digest_rerun_is_a_no_op(spark, config, published_run):
     )
 
 
-def test_conflicting_digest_is_rejected(spark, config, published_run, write_lake_matches):
+def test_conflicting_digest_is_rejected(spark, config, published_run, replace_lake_run):
     run_id, lsh_rows, _ = published_run
     ledger_before = fetch_ledger_row(config, run_id)
-    spark.sql(f"DELETE FROM {table_name(config, 'lake.matches')} WHERE run_id = '{run_id}'")
     changed = [{**lsh_rows[0], "skill_score": 0.123}, *lsh_rows[1:]]
-    write_lake_matches(changed)
+    replace_lake_run(run_id, changed)
     with pytest.raises(ConflictingDigestError):
         publish_run(spark, config, run_id)
     assert fetch_ledger_row(config, run_id) == ledger_before

@@ -1,7 +1,7 @@
 import pytest
 from py4j.protocol import Py4JJavaError
 from pyspark.errors import PySparkException
-from pyspark.sql import functions as F  # noqa: N812 (the PySpark convention)
+from pyspark.sql import functions as sf
 
 from common.contracts import spark_rows, spark_schema
 from common.digest import compute_run_digest, compute_run_digest_from_rows
@@ -41,6 +41,6 @@ def test_spark_digest_rejects_nan_scores(spark):
     rows = [row for row in validate_fixtures()["lake.matches"] if row["matcher"] == "lsh"][:1]
     frame = spark.createDataFrame(
         spark_rows("lake.matches", rows), spark_schema("lake.matches")
-    ).withColumn("skill_score", F.lit(float("nan")))
+    ).withColumn("skill_score", sf.lit(float("nan")))
     with pytest.raises((PySparkException, Py4JJavaError), match="skill_score must be finite"):
         compute_run_digest(frame)

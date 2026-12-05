@@ -53,8 +53,11 @@ def test_digest_treats_the_same_instant_at_different_offsets_as_equal():
     assert compute_run_digest_from_rows(as_text) == expected
 
 
+NAIVE_TIMESTAMP = datetime(2026, 11, 18)  # noqa: DTZ001 - naive on purpose: the digest must reject it
+
+
 @pytest.mark.parametrize(
-    "naive", [datetime(2026, 11, 18), "2026-11-18T00:00:00"], ids=["datetime", "text"]
+    "naive", [NAIVE_TIMESTAMP, "2026-11-18T00:00:00"], ids=["datetime", "text"]
 )
 def test_digest_rejects_naive_timestamps(naive):
     with pytest.raises(ValueError, match="time zone"):

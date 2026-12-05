@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from pyspark.sql import functions as F  # noqa: N812 (the PySpark convention)
+from pyspark.sql import functions as sf
 
 from common.contracts import schema, spark_schema
 
@@ -58,7 +58,7 @@ class AuditReport:
 def select_lsh_rows(matches, run_id: str):
     """Keep only the run's LSH slice: the only matcher that is published and served."""
     return matches.where(
-        (F.col("run_id") == F.lit(run_id)) & (F.col("matcher") == F.lit(PUBLISHED_MATCHER))
+        (sf.col("run_id") == sf.lit(run_id)) & (sf.col("matcher") == sf.lit(PUBLISHED_MATCHER))
     )
 
 
@@ -70,10 +70,10 @@ def audit_matches(matches, candidates, jobs) -> AuditReport:
             row_count=matches.count(), violations={"column_type_mismatches": type_mismatches}
         )
     totals = matches.agg(
-        F.count(F.lit(1)).alias("row_count"),
+        sf.count(sf.lit(1)).alias("row_count"),
         *[_count_where(condition).alias(rule) for rule, condition in _value_rules().items()],
-        F.count_distinct("job_id", "candidate_id").alias("distinct_candidates"),
-        F.count_distinct("job_id", "rank").alias("distinct_ranks"),
+        sf.count_distinct("job_id", "candidate_id").alias("distinct_candidates"),
+        sf.count_distinct("job_id", "rank").alias("distinct_ranks"),
     ).first()
     row_count = totals["row_count"]
     return AuditReport(
@@ -105,7 +105,7 @@ def count_unknown_or_deleted_entities(matches, candidates, jobs) -> int:
         matches.select("job_id", "candidate_id")
         .join(active_candidates, "candidate_id", "left")
         .join(active_jobs, "job_id", "left")
-        .where(F.col("candidate_id_is_active").isNull() | F.col("job_id_is_active").isNull())
+        .where(sf.col("candidate_id_is_active").isNull() | sf.col("job_id_is_active").isNull())
         .count()
     )
 
@@ -121,19 +121,19 @@ def decide_publication(published_digest: str | None, digest: str) -> Publication
 
 def _value_rules() -> dict:
     nullable_out_of_range = [
-        F.col(name).isNotNull() & ~F.col(name).between(0, 1) for name in _NULLABLE_SCORES
+        sf.col(name).isNotNull() & ~sf.col(name).between(0, 1) for name in _NULLABLE_SCORES
     ]
     required_out_of_range = [
-        F.col(name).isNull() | ~F.col(name).between(0, 1) for name in _REQUIRED_SCORES
+        sf.col(name).isNull() | ~sf.col(name).between(0, 1) for name in _REQUIRED_SCORES
     ]
     rank = schema("lake.matches")["properties"]["rank"]
     low, high = rank["minimum"], rank["maximum"]
     return {
-        "missing_required_values": _any(F.col(name).isNull() for name in _REQUIRED_TEXT),
+        "missing_required_values": _any(sf.col(name).isNull() for name in _REQUIRED_TEXT),
         "scores_out_of_range": _any([*nullable_out_of_range, *required_out_of_range]),
-        "ranks_out_of_range": F.col("rank").isNull() | ~F.col("rank").between(low, high),
-        "final_score_outside_score_range": (F.col("score_low") > F.col("final_score"))
-        | (F.col("final_score") > F.col("score_high")),
+        "ranks_out_of_range": sf.col("rank").isNull() | ~sf.col("rank").between(low, high),
+        "final_score_outside_score_range": (sf.col("score_low") > sf.col("final_score"))
+        | (sf.col("final_score") > sf.col("score_high")),
     }
 
 
@@ -147,13 +147,13 @@ def _any(conditions):
 
 def _count_where(condition):
     # A null condition (from a null operand) counts as no violation; null checks are separate rules.
-    return F.coalesce(F.sum(F.when(condition, 1).otherwise(0)), F.lit(0))
+    return sf.coalesce(sf.sum(sf.when(condition, 1).otherwise(0)), sf.lit(0))
 
 
 def _active_ids(entities, key: str):
     return (
-        entities.where(~F.col("is_deleted"))
+        entities.where(~sf.col("is_deleted"))
         .select(key)
         .distinct()
-        .withColumn(f"{key}_is_active", F.lit(True))
+        .withColumn(f"{key}_is_active", sf.lit(True))
     )

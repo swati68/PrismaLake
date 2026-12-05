@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
-from pyspark.sql import functions as F  # noqa: N812 (the PySpark convention)
+from pyspark.sql import functions as sf
 from pyspark.sql.types import StructField, StructType
 
 from common.contracts import spark_schema
@@ -123,7 +123,7 @@ def test_each_rule_counts_its_violations(match_frame, raw_entities, rows, rule, 
 def test_missing_or_mistyped_columns_fail_before_value_rules(match_frame, raw_entities):
     frame = match_frame(VALID_ROWS)
     dropped = frame.drop("score_low")
-    retyped = frame.withColumn("rank", F.col("rank").cast("string"))
+    retyped = frame.withColumn("rank", sf.col("rank").cast("string"))
     for broken in (dropped, retyped):
         report = audit_matches(broken, *raw_entities)
         assert report.failed_rules == ["column_type_mismatches"]
