@@ -82,7 +82,7 @@ experience proxy, and one band as one proxy group.
 | Word | Meaning | Not |
 | ---- | ------- | --- |
 | proxy | An attribute used to group candidates for visibility analysis, such as experience, category or profile length. Not a demographic. | band, demographic, segment |
-| proxy group | One value or bucket of a proxy, such as one experience range or the category "QA". Thresholds are not yet agreed. | proxy band, cohort, segment |
+| proxy group | One value or bucket of a proxy, such as one experience range or the category "QA". Defined in [ADR 4](decisions/0004-proxy-groups.md). | proxy band, cohort, segment |
 | pool share | A proxy group's share of all candidates. Compared with its share of top-50 slots. | population share, base rate |
 | visibility | How often a proxy group appears in top-50 slots relative to its pool share. | exposure, fairness (not measured) |
 | portrait | One anonymized candidate or job that illustrates a key finding. | persona, case study, example user |

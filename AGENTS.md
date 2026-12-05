@@ -250,8 +250,8 @@ B1 measures pgvector exact top-50 time/memory at 1K/10K/100K/full candidates; B2
 per-stage data scaling; B3 10x with 2/4/8 executors; B4 LSH recall@50 versus exact
 and runtime; B5 latest-view serving latency. Humanist work covers information loss,
 score-range overlap, group visibility and semantic/keyword differences, with an
-anonymized portrait per key finding. Agree proxy groups/definitions; they are not
-demographics. Acknowledge the dataset's single-country, IT-only limits.
+anonymized portrait per key finding. Proxy groups are defined in
+[ADR 4](docs/decisions/0004-proxy-groups.md); they are not demographics. Acknowledge the dataset's single-country, IT-only limits.
 
 ## Schedule
 
