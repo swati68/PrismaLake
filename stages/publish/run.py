@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import uuid
 from dataclasses import dataclass
+
+import psycopg
 
 from common.config import load_config
 from common.digest import compute_run_digest
@@ -23,6 +26,7 @@ from stages.publish.core import (
     select_lsh_rows,
 )
 from stages.publish.serving import (
+    discard_staged_attempt,
     prepare_staging,
     publish_staged_rows,
     read_published_digest,
@@ -58,11 +62,10 @@ def publish_run(spark, config: dict, run_id: str) -> PublicationOutcome:
         digest = compute_run_digest(matches)
         decision = decide_publication(read_published_digest(config, run_id), digest)
         if decision is PublicationDecision.PUBLISH:
-            prepare_staging(config, run_id)
-            stage_rows(matches, config)
-            decision, metrics.rows_out = publish_staged_rows(
+            decision, metrics.rows_out = stage_and_swap(
                 config,
                 run_id,
+                matches,
                 input_snapshot_id=snapshot_id,
                 row_count=report.row_count,
                 digest=digest,
@@ -72,6 +75,39 @@ def publish_run(spark, config: dict, run_id: str) -> PublicationOutcome:
     return PublicationOutcome(
         run_id, decision, snapshot_id, metrics.rows_in, metrics.rows_out, digest
     )
+
+
+def stage_and_swap(
+    config: dict, run_id: str, matches, *, input_snapshot_id, row_count: int, digest: str
+) -> tuple[PublicationDecision, int]:
+    """Stage the rows as a new attempt and swap them (ADR 1 D1, D2).
+
+    If staging or the swap fails, the attempt's staged rows are discarded and the
+    original error propagates.
+    """
+    attempt_id = uuid.uuid4().hex
+    try:
+        prepare_staging(config)
+        stage_rows(matches, config, attempt_id)
+        return publish_staged_rows(
+            config,
+            run_id,
+            attempt_id=attempt_id,
+            input_snapshot_id=input_snapshot_id,
+            row_count=row_count,
+            digest=digest,
+        )
+    except Exception as error:
+        _discard_after_failure(config, attempt_id, error)
+        raise
+
+
+def _discard_after_failure(config: dict, attempt_id: str, error: Exception) -> None:
+    try:
+        discard_staged_attempt(config, attempt_id)
+    except psycopg.Error as cleanup_error:
+        # Keep the original error primary; record the cleanup failure on it.
+        error.add_note(f"Discarding staged attempt {attempt_id} also failed: {cleanup_error!r}")
 
 
 def parse_arguments(argv=None) -> argparse.Namespace:

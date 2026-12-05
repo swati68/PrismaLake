@@ -44,12 +44,16 @@ already published with a different digest.
 3. Compute the digest with `common.digest.compute_run_digest`.
 4. Check the ledger `prismalake.published_runs`: absent continues, the same
    digest is a no-op, a different digest is rejected.
-5. Delete the run's leftover rows from `prismalake.matches_staging` (created
-   if missing), then append the rows there over Spark JDBC.
+5. Draw a new `attempt_id`, create `prismalake.matches_staging` if missing
+   (adding its `attempt_id` column if absent), and append the rows there over
+   Spark JDBC, each tagged with the `attempt_id`.
 6. In one transaction as `prismalake_writer`: `LOCK TABLE prismalake.matches
    IN SHARE ROW EXCLUSIVE MODE`, check the ledger again, insert the staged
-   rows, check that the inserted count equals the audited count, insert the
-   ledger row with `clock_timestamp()`, delete the staged rows, commit.
+   rows of this run and attempt only, check that the inserted count equals the
+   audited count, insert the ledger row with `clock_timestamp()`, delete every
+   staged row of the run, commit. If the ledger already holds the run, insert
+   nothing but still delete every staged row of the run. If staging or the
+   swap fails, delete this attempt's staged rows and re-raise (ADR 1 D1).
 7. Append one `publish` manifest event (`input_snapshot_id = S`, `rows_in`,
    `rows_out`; `rows_out = 0` on the no-op path).
 

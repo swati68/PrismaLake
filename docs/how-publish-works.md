@@ -58,8 +58,8 @@ flowchart TD
     A["1. Audit<br/>executors count rule violations"]
     D["2. Digest<br/>executors hash their rows"]
     C{"3. Ledger check<br/>is r already published?"}
-    S["4. Stage<br/>executors write rows to<br/>prismalake.matches_staging (JDBC)"]
-    W["5. Swap: one PostgreSQL transaction<br/>lock, re-check, move rows,<br/>check count, insert ledger row"]
+    S["4. Stage<br/>executors write rows, tagged with a new attempt_id,<br/>to prismalake.matches_staging (JDBC)"]
+    W["5. Swap: one PostgreSQL transaction<br/>lock, re-check, move this attempt's rows,<br/>check count, insert ledger row"]
     M["6. Manifest event<br/>SUCCEEDED or FAILED"]
     X["Stop: nothing reaches PostgreSQL"]
     N["No-op: nothing written"]
@@ -86,8 +86,8 @@ What each step moves, and to where:
 | 1. Audit | Executors, one Spark aggregation | About a dozen violation counts | Nothing |
 | 2. Digest | Executors, one Spark aggregation | One row of nine numbers (section 4) | Nothing |
 | 3. Ledger check | Driver, one indexed query | One ledger row or none | A `SELECT` by `run_id` |
-| 4. Stage | Executors, Spark JDBC, in parallel | Nothing | The run's rows, written by the executors |
-| 5. Swap | PostgreSQL, one transaction sent by the driver | Two row counts | Rows moved from staging to `prismalake.matches` by `INSERT … SELECT` inside PostgreSQL, plus one ledger row |
+| 4. Stage | Executors, Spark JDBC, in parallel | Nothing | The run's rows, written by the executors, each tagged with this attempt's `attempt_id` |
+| 5. Swap | PostgreSQL, one transaction sent by the driver | Two row counts | This attempt's rows moved from staging to `prismalake.matches` by `INSERT … SELECT` inside PostgreSQL, plus one ledger row; then the run's staged rows are deleted |
 | 6. Manifest | Driver, through `log_run` | Nothing | Nothing (one Iceberg row) |
 
 The driver never holds match rows. It holds counts, one ledger row, and the

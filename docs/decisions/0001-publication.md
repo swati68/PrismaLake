@@ -48,20 +48,47 @@ Staged rows go to `prismalake.matches_staging`: the configured name of the
 serving table (`table_name(config, "prismalake.matches")`) plus `_staging`, in
 the same schema. Publish creates it, if it does not exist, with
 `CREATE TABLE IF NOT EXISTS <staging> (LIKE <serving table> INCLUDING
-DEFAULTS)`. The app never reads it. Before
-staging run r, publish deletes r's staged rows. Inside the swap transaction it
-moves r's rows from staging into `prismalake.matches`, then deletes them from
-staging.
+DEFAULTS)`. If `information_schema.columns` shows no `attempt_id` column (a
+staging table created before this column), it runs `ALTER TABLE <staging> ADD
+COLUMN IF NOT EXISTS attempt_id text`. The publisher created the table, so it
+owns it and may alter it. The ALTER runs only when needed because it locks
+staging exclusively, which would make each new attempt wait for every running
+staging write and swap. The app never reads it.
+
+Each attempt of run r draws a new `attempt_id` (`uuid.uuid4().hex`) and stages
+its rows with that `attempt_id` in every row. Nothing is deleted before
+staging. Inside the swap transaction, under the lock (D2), the attempt:
+
+- on PUBLISH, moves only its own rows (`WHERE run_id = r AND attempt_id = a`)
+  into `prismalake.matches` and writes the ledger row;
+- whatever the decision (PUBLISH, ALREADY_PUBLISHED, CONFLICTING_DIGEST),
+  then deletes **every** staged row of r. Once r is in the ledger no attempt
+  can publish it again, so rows left by other, stuck or crashed attempts are
+  garbage.
+
+If staging or the swap raises, for example a `StagedRowCountError` that rolls
+back the swap, publish deletes its own attempt's rows on a new connection and
+re-raises the original error.
 
 **Why:**
-- The table name is fixed, so no SQL is built from a `run_id`.
-- A failed staging write leaves rows only for r, and the next attempt deletes
-  them first.
+- The table name is fixed, so no SQL is built from a `run_id` or `attempt_id`;
+  both are parameters.
+- Overlapping attempts of the same run cannot see or delete each other's rows,
+  so one attempt can never publish another's rows under its own digest.
 - Because the writer already holds CREATE, this needs no change to the frozen
   contracts (`contracts/postgres.sql`).
 
-**Rejected:** one table per run (`matches_staging_<run_id>`). It needs a
-dynamic identifier, and orphaned tables pile up after crashes.
+**Cost:** an attempt that crashes before its cleanup leaves its rows in
+staging. The next swap of the same run that reaches the lock deletes them,
+whatever its decision. Only a run that is never published keeps them; they
+are invisible to the app.
+
+**Rejected:**
+- One table per run (`matches_staging_<run_id>`). It needs a dynamic
+  identifier, and orphaned tables pile up after crashes. Tagging rows in one
+  shared table gives the same isolation without either problem.
+- Deleting r's staged rows before staging, as the first version did. Outside
+  the lock that delete can remove the rows of an attempt that is still running.
 
 ### D2. Publishers serialize on a table lock
 
@@ -76,11 +103,14 @@ holds UPDATE and DELETE on `prismalake.matches`. Only publishers write to
 
 Under the lock, after inserting from staging, the publisher compares the
 number of rows inserted with the audited `row_count`. If they differ, it rolls
-back and the attempt fails. Staging runs outside the lock, so two overlapping
+back and the attempt fails. Staging runs outside the lock, but two overlapping
 attempts of the same run (for example an Airflow retry while a stuck attempt
-is still running) can delete each other's staged rows. This check stops a
-partial run from ever being published under a full `row_count` and digest. After the lock, publish checks the ledger for r
-again, inserts the rows, and takes `published_at` from `clock_timestamp()`.
+is still running) cannot see or delete each other's staged rows: each swaps
+only rows with its own `attempt_id` (D1). The count check remains as a guard
+against a partial or duplicated Spark JDBC write, so such a write is never
+published under a full `row_count` and digest. After the lock, publish checks
+the ledger for r again, inserts the rows, and takes `published_at` from
+`clock_timestamp()`.
 
 **Why:**
 - It needs no agreed magic number.
