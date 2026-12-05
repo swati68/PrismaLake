@@ -5,6 +5,8 @@ Write–Audit–Publish. `prismalake.latest_matches` switches to the run when th
 swap commits. The rules come from
 [ADR 1: Publication](../../docs/decisions/0001-publication.md) and
 [run lifecycle §6–§7](../../docs/run-lifecycle.md).
+For an explanation of the flow, the digest and how each step scales, see
+[How publish works](../../docs/how-publish-works.md).
 
 ## Run
 
