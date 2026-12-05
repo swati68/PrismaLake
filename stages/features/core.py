@@ -11,12 +11,15 @@ Definitions (also documented in the module README):
 * Skills: whole-word matches against ``SKILL_ALIASES``; sorted, unique,
   canonical names. May be empty.
 * text_length: number of words in the cleaned text.
-* unmapped_text_ratio: share of sentences/lines containing no recognized skill.
+* unmapped_text_ratio: words in sentences/lines that contain no recognized
+  skill, divided by text_length (same word unit). ratio * text_length gives
+  the number of unmapped words.
 * extraction_confidence: heuristic 0-1 score (NOT a calibrated probability):
   0.5 * min(n_skills, 5) / 5
   + 0.5 * share of skills confirmed by the structured field or seen 2+ times.
 * Empty text: skills [], text_length 0, unmapped_text_ratio 0.0,
-  extraction_confidence 0.0.
+  extraction_confidence 0.0 (identify these rows by text_length == 0).
+* Text with no skills: unmapped_text_ratio 1.0, extraction_confidence 0.0.
 """
 
 from __future__ import annotations
@@ -244,9 +247,11 @@ def extract_features(title: object, body: object, skills_field: object) -> TextF
     counts = find_skill_counts(cleaned)
     skills = sorted(counts)
 
-    sentences = split_sentences(cleaned)
-    unmapped = sum(1 for s in sentences if not _SKILL_REGEX.search(s))
-    unmapped_ratio = unmapped / len(sentences) if sentences else 0.0
+    text_length = len(cleaned.split())
+    unmapped_words = sum(
+        len(s.split()) for s in split_sentences(cleaned) if not _SKILL_REGEX.search(s)
+    )
+    unmapped_ratio = unmapped_words / text_length if text_length else 0.0
 
     if skills:
         structured = set(find_skill_counts(clean_text(skills_field)))
@@ -259,7 +264,58 @@ def extract_features(title: object, body: object, skills_field: object) -> TextF
     return TextFeatures(
         skills=skills,
         extraction_confidence=round(confidence, 4),
-        unmapped_text_ratio=round(unmapped_ratio, 4),
-        text_length=len(cleaned.split()),
+        unmapped_text_ratio=unmapped_ratio,
+        text_length=text_length,
         embedding_text=cleaned.replace("\n", " "),
+    )
+
+
+# --- Spark batch assembly (pure: pandas in, pandas out) -------------------------
+
+# Source text columns per entity, in the order they are joined.
+TEXT_COLUMNS = {
+    "candidates": ("candidate_id", "title", "resume_text", "skills_text"),
+    "jobs": ("job_id", "title", "description", "required_skills_text"),
+}
+ENCODE_BATCH_SIZE = 64
+
+
+def model_version(model_name: str, revision: str) -> str:
+    """Identify both the embedding model and the extraction rules used."""
+    if not model_name or not revision:
+        raise ValueError("Model name and revision are required for model_version")
+    return f"{model_name}@{revision};{EXTRACTOR_VERSION}"
+
+
+def build_feature_batch(batch, encode, run_id: str, version: str):
+    """Turn one pandas batch of (id, title, body, skills_field) into feature rows.
+
+    ``encode`` maps a list of texts to an (n, 384) array of unit vectors. It is
+    injected so tests can use a fake encoder and executors can reuse one model.
+    """
+    import pandas as pd
+
+    if list(batch.columns) != ["id", "title", "body", "skills_field"]:
+        raise ValueError(f"Unexpected feature input columns: {list(batch.columns)}")
+    features = [
+        extract_features(title, body, skills)
+        for title, body, skills in zip(
+            batch["title"], batch["body"], batch["skills_field"], strict=True
+        )
+    ]
+    texts = [f.embedding_text for f in features]
+    vectors = []
+    for start in range(0, len(texts), ENCODE_BATCH_SIZE):
+        vectors.extend(encode(texts[start : start + ENCODE_BATCH_SIZE]).tolist())
+    return pd.DataFrame(
+        {
+            "id": batch["id"].tolist(),
+            "skills": [f.skills for f in features],
+            "extraction_confidence": [f.extraction_confidence for f in features],
+            "unmapped_text_ratio": [f.unmapped_text_ratio for f in features],
+            "text_length": [f.text_length for f in features],
+            "embedding": vectors,
+            "model_version": [version] * len(features),
+            "run_id": [run_id] * len(features),
+        }
     )

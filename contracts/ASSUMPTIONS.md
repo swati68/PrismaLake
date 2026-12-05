@@ -338,3 +338,25 @@ contract freeze above as project architect; raise an objection on the matching
 audit issue and resolve it with every affected owner. Member 1 defaults need no
 additional approval of another member's internal implementation. Commit
 and push only as authorized by the current task; no new stage logic is included.
+
+## Member 2 decisions (features and matching)
+
+Implemented with fixture tests; details in `stages/features/README.md` and
+`stages/match/README.md`.
+
+- **Features:** skill dictionary extraction (lighter replacement for Spark NLP),
+  word-based `unmapped_text_ratio`, heuristic `extraction_confidence` (a score,
+  not a probability), empty text = `[]`/0/0.0/0.0, MiniLM via its ONNX export,
+  model pinned to commit `fa97f6e7cb1a59073dff9e6b13e2715cf7475ac9`. Deleted
+  entities receive no features; each run recomputes all live entities.
+- **Ranking and ties (Issue #8):** proposed by Member 2, `final_score`
+  descending then `candidate_id` ascending, per `(run_id, job_id, matcher)`,
+  contiguous from 1, top 50, no padding; `final_score` rounded to 6 decimals.
+  Awaiting Member 3 confirmation for publish/analysis.
+- **Matcher selection (Issue #6):** optional `--matcher` flag; none = all three.
+- **Scoring:** weights semantic 0.5, skill 0.3, experience 0.2 in config;
+  missing components renormalized; `[score_low, score_high]` is a plausible
+  range, not a calibrated interval.
+- **Metadata access:** match joins feature `id` to raw tables for experience
+  and deletion at the snapshots current when the stage starts.
+

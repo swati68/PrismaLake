@@ -15,10 +15,7 @@ from stages.features.core import (
 
 
 def test_clean_text_lowercases_skips_missing_and_keeps_lines():
-    assert (
-        clean_text("Java  Dev", None, float("nan"), "  SQL\tExpert ")
-        == "java dev\nsql expert"
-    )
+    assert clean_text("Java  Dev", None, float("nan"), "  SQL\tExpert ") == "java dev\nsql expert"
 
 
 def test_symbols_survive_for_csharp_cpp_dotnet():
@@ -27,9 +24,7 @@ def test_symbols_survive_for_csharp_cpp_dotnet():
 
 
 def test_whole_word_matching_avoids_false_hits():
-    counts = find_skill_counts(
-        clean_text("I like javascript and mysql. Let's go to the rest.")
-    )
+    counts = find_skill_counts(clean_text("I like javascript and mysql. Let's go to the rest."))
     assert "java" not in counts
     assert "sql" not in counts
     assert "javascript" in counts and "mysql" in counts
@@ -64,12 +59,11 @@ def test_real_style_candidate_example():
 
 
 def test_job_list_lines_are_sentences():
-    f = extract_features(
-        "DevOps", "Requirements:\nDocker\nKubernetes\nTeam spirit", None
-    )
+    f = extract_features("DevOps", "Requirements:\nDocker\nKubernetes\nTeam spirit", None)
     assert f.skills == ["docker", "kubernetes"]
-    # Lines: "devops", "requirements:", "docker", "kubernetes", "team spirit"
-    assert f.unmapped_text_ratio == pytest.approx(3 / 5)
+    # Words: devops(1) requirements:(1) docker(1) kubernetes(1) team spirit(2)
+    # Unmapped words = 1 + 1 + 2 = 4 of 6
+    assert f.unmapped_text_ratio == pytest.approx(4 / 6)
 
 
 def test_fixture_style_row():
@@ -80,6 +74,8 @@ def test_fixture_style_row():
     )
     assert f.skills == ["sql"]
     assert f.text_length == 13
+    # Only "experience with sql." (3 words) and "sql" (1 word) are mapped
+    assert f.unmapped_text_ratio == pytest.approx(9 / 13)
     # 1 skill found, confirmed by the skills field: 0.5*(1/5) + 0.5*1
     assert f.extraction_confidence == pytest.approx(0.6)
 
@@ -113,3 +109,10 @@ def test_every_alias_maps_to_its_own_skill():
         for alias in aliases:
             counts = find_skill_counts(clean_text(f"experience with {alias} here"))
             assert skill in counts, (skill, alias)
+
+
+def test_ratio_uses_same_word_unit_as_text_length():
+    f = extract_features(None, "Python developer. I love long walks on the beach.", None)
+    unmapped_words = round(f.unmapped_text_ratio * f.text_length)
+    assert f.text_length == 9
+    assert unmapped_words == 7

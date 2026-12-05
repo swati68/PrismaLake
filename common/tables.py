@@ -41,6 +41,30 @@ def append_rows(dataframe, config: dict, logical: str) -> None:
     dataframe.writeTo(table_name(config, logical)).append()
 
 
+def replace_rows(dataframe, config: dict, logical: str, filters: dict[str, str]) -> None:
+    """Atomically replace the rows matching literal column filters (one Iceberg commit).
+
+    Stages use this to make reruns idempotent for one slice, such as a run's
+    feature rows or one ``(run_id, matcher)`` slice of ``lake.matches``. The
+    literal filters also scope Iceberg's conflict detection to that slice.
+    """
+    if not logical.startswith("lake."):
+        raise ValueError("Slice replacement is restricted to Iceberg")
+    if not filters:
+        raise ValueError("Slice replacement requires at least one filter")
+    if schema(logical)["x-write-mode"] == "append-only":
+        raise ValueError("Append-only ledgers cannot be replaced")
+    from pyspark.sql.functions import col, lit
+
+    condition = None
+    for name, value in filters.items():
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"Slice filter {name} must be a nonempty string")
+        term = col(name) == lit(value)
+        condition = term if condition is None else condition & term
+    dataframe.writeTo(table_name(config, logical)).overwrite(condition)
+
+
 def replace_fixture_table(dataframe, config: dict, logical: str) -> None:
     """Explicitly local test seeding, never a stage write API."""
     if config["environment"] != "local":
