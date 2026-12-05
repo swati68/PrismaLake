@@ -9,9 +9,9 @@ written for the team and for the report. The binding rules are in
 
 > **Status, 2026-12-05.** Sections 1–4 describe the implemented stage,
 > including the sum-based digest recorded in ADR 1 D6. Section 6.1 reports
-> laptop measurements of the prototype of that digest. Every other
-> performance figure is an **estimate** until it is measured on Dataproc
-> (section 6).
+> laptop measurements of the prototype of that digest and of its
+> implementation. Every other performance figure is an **estimate** until it
+> is measured on Dataproc (section 6).
 
 ## 1. Purpose
 
@@ -288,7 +288,9 @@ alongside it:
 4. **Honest reporting.** Report measured numbers as measured, estimates as
    estimates, and synthetic 10x/100x data as synthetic (root AGENTS.md).
 
-### 6.1 First measurements: a laptop prototype (2026-12-05)
+### 6.1 Laptop measurements (2026-12-05)
+
+#### Prototype, four columns
 
 Before implementation, a throwaway prototype of the sum-based digest ran in
 the local Spark container (Spark 3.5.5, `local[2]`, so 2 cores). It hashed
@@ -317,10 +319,38 @@ What the prototype showed:
   rows). Keeping the Python encoder also keeps the pure-Python version and the
   Spark version identical by construction.
 
+#### Implementation, twelve contract columns
+
+After implementation, a throwaway script timed `compute_run_digest` from
+`common/digest.py` on synthetic `lake.matches` rows with all twelve contract
+columns, built with `spark.range`. Every seventh row has a null
+`semantic_score`. The session came from `conf/local.yaml`: the same
+container, Spark 3.5.5, `local[2]` and 1 GB of driver memory. A 10,000-row
+warm-up ran first and is not reported. Each size ran once. These are laptop
+measurements, not Dataproc measurements.
+
+| Rows | Partitions | Seconds | Rows returned to the driver |
+| --- | --- | --- | --- |
+| 1M | 4 | 14.9 | 1 |
+| 2M | 8 | 28.5 | 1 |
+| 4M | 16 | 57.3 | 1 |
+| 8M | 32 | 111.1 | 1 |
+
+What the implementation showed:
+
+- **Time grows linearly with rows:** about 14 seconds per million rows on
+  2 cores, about three times the prototype. Each row now has twelve columns
+  to encode instead of four. This run did not profile where the extra time
+  goes.
+- **The driver received one row** in every run.
+- **The plan matches section 4.4:** `explain()` printed one
+  `Exchange SinglePartition` between the partial and the final aggregate,
+  over `MapInPandas _hash_batches`.
+
 Limits of this evidence: in `local` mode the executors and the driver share
-one JVM, so it cannot show driver memory separately. The plan shape is the
-same on Dataproc, but the 1x, 10x and 100x numbers still need B2 and B3 runs
-on the cluster with the real contract columns.
+one JVM, so it cannot show driver memory separately. Each size ran once, so
+the timings carry no spread. The plan shape is the same on Dataproc, but the
+1x, 10x and 100x numbers still need B2 and B3 runs on the cluster.
 
 ## 7. Limits
 
