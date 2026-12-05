@@ -172,7 +172,7 @@ guard.
    non-string ID, a naive timestamp) or a NaN score raises an error rather
    than being converted, so equal content always encodes to equal bytes.
 2. **Row hash:** SHA-256 of the canonical row, computed on executors with
-   `mapInPandas`, one Arrow batch at a time.
+   `mapInArrow`, one Arrow batch at a time.
 3. **Eight words:** the row hash's 32 bytes read as eight big-endian unsigned
    32-bit integers, `w_i = int.from_bytes(d[4*i:4*i+4], "big")`, i = 0…7.
 4. **One aggregation:** a DataFrame `.agg` of `count(*)` and the eight

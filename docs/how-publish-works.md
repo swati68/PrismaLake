@@ -108,7 +108,7 @@ canonically and hashes the bytes with SHA-256 (ADR 1 D6 step 1 and 2):
 - `computed_at` as UTC ISO-8601 with microseconds.
 
 Every executor encodes the same row to the same bytes, so the same row always
-gets the same 256-bit hash. This runs with `mapInPandas`, one Arrow batch at a
+gets the same 256-bit hash. This runs with `mapInArrow`, one Arrow batch at a
 time, inside the partition that already holds the row. No row moves between
 machines.
 

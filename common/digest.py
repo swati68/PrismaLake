@@ -14,8 +14,9 @@
 Addition is commutative and associative, so the digest ignores row order and
 partitioning, and a duplicated row changes the count. The pure-Python path and
 the Spark path share every hashing function, so Spark's own JSON and float
-formatting never affect the digest. In Spark, one row of nine numbers reaches the
-driver; no rows are shuffled.
+formatting never affect the digest. In Spark, executors hash rows from Arrow
+batches (`mapInArrow`); one row of nine numbers reaches the driver and no rows
+are shuffled.
 """
 
 from __future__ import annotations
@@ -103,7 +104,7 @@ def aggregate_row_words(frame):
         if name != "computed_at"
     ]
     prepared = frame.select(*columns, sf.unix_micros("computed_at").alias(_COMPUTED_AT_MICROS))
-    words = prepared.mapInPandas(_hash_batches, schema=_WORD_SCHEMA)
+    words = prepared.mapInArrow(_hash_batches, schema=_WORD_SCHEMA)
     zero = sf.lit(0).cast(_SUM_TYPE)
     return words.agg(
         sf.count(sf.lit(1)).alias("row_count"),
@@ -176,7 +177,7 @@ def _utc_text(value) -> str:
 
 
 def _reject_nan(functions, name: str):
-    # Arrow hands nulls to pandas as NaN; failing on real NaN keeps that mapping exact.
+    # Fails in the JVM, before any Python runs, with the same message the encoder gives.
     column = functions.col(name)
     return (
         functions.when(functions.isnan(column), functions.raise_error(f"{name} must be finite"))
@@ -186,23 +187,19 @@ def _reject_nan(functions, name: str):
 
 
 def _hash_batches(batches):
-    import pandas as pd
+    import pyarrow as pa
 
     for batch in batches:
-        records = batch.astype(object).where(batch.notna(), None).to_dict("records")
-        words = [hash_row_words(_row_from_record(record)) for record in records]
-        yield pd.DataFrame(words, columns=list(_WORD_COLUMNS), dtype="int64")
+        # to_pylist gives plain Python int, float, str and None, as the encoder expects.
+        words = [hash_row_words(_row_from_record(record)) for record in batch.to_pylist()]
+        columns = [
+            pa.array([row[index] for row in words], pa.int64()) for index in range(WORD_COUNT)
+        ]
+        yield pa.RecordBatch.from_arrays(columns, names=list(_WORD_COLUMNS))
 
 
 def _row_from_record(record: dict) -> dict:
-    row = {
-        name: _python_scalar(value) for name, value in record.items() if name != _COMPUTED_AT_MICROS
-    }
+    row = {name: value for name, value in record.items() if name != _COMPUTED_AT_MICROS}
     micros = record[_COMPUTED_AT_MICROS]
-    row["computed_at"] = None if micros is None else _EPOCH + timedelta(microseconds=int(micros))
+    row["computed_at"] = None if micros is None else _EPOCH + timedelta(microseconds=micros)
     return row
-
-
-def _python_scalar(value):
-    # pandas may hand back NumPy scalars; .item() gives the Python value of the same type.
-    return value.item() if hasattr(value, "item") else value
