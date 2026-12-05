@@ -2,4 +2,4 @@
 
 Each matcher strategy keeps a tombstone.
 
-The snapshot strategy names how a stage reads snapshots and is allowed.
+The snapshot strategy is allowed only in contracts/ASSUMPTIONS.md.

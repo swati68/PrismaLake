@@ -129,8 +129,8 @@ For “I am Member X; verify infrastructure and prepare my environment”:
 PLAN Section 5 fixes required fields. `contracts/schemas/*.schema.json` is the
 machine-readable source; `scripts/render_contracts.py` generates both SQL files.
 Check generation rather than hand-editing derived SQL. Scores are 0–1, timestamps
-UTC (Ruff `DTZ`), raw tables retain source text and soft deletions, and deleted entities never
-appear in matches. Preserve matcher and uncertainty fields, LSH-only serving,
+UTC (Ruff `DTZ` catches naive datetimes in Python code), raw tables retain
+source text and soft deletions, and deleted entities never appear in matches. Preserve matcher and uncertainty fields, LSH-only serving,
 the required index and `latest_matches` view.
 
 ASSUMPTIONS.md is the decision-status reference:

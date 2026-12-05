@@ -23,13 +23,13 @@ one that matches nothing.
 - Add tests under `tests/unit/` that read the source tree, each taking its
   root folder as a parameter:
   - `test_stage_boundaries.py`: no module in `stages/<a>/` imports
-    `stages.<b>`;
+    `stages.<b>`, with relative imports resolved first;
   - `test_noqa_reasons.py`: every `# noqa` names its codes and a reason;
   - `test_glossary_words.py`: the glossary's banned words stay out of
-    identifiers and the listed docs, and no function is named `fetch_table`
-    or `load_table`. The glossary and `docs/audits/` are skipped. The one
-    allowed phrase is "snapshot strategy" in `contracts/ASSUMPTIONS.md`, a
-    different sense;
+    identifiers, Python comments and strings, and the listed docs, and no
+    function is named `fetch_table` or `load_table`. The glossary, this test
+    and `docs/audits/` are skipped. `contracts/ASSUMPTIONS.md` alone may keep
+    one phrase where the word means how a stage reads snapshots;
   - `test_markdown_links.py`: every relative link in AGENTS.md and the
     Markdown files it links resolves.
 - Prove each check fires: one failing case per check in `tests/lint-cases/`,
@@ -39,8 +39,11 @@ one that matches nothing.
 - Today's three `C901` violators (`common/config.py` `load_config`,
   `scripts/render_contracts.py` `render`, `scripts/validate_fixtures.py`
   `validate_fixtures`) keep a `# noqa: C901` on their `def` line.
-  `test_complexity_allow_list.py` fails if any other function is exempted or
-  a file-wide `C901` ignore appears. The list may only shrink.
+  `test_complexity_allow_list.py` fails if any other function or file is
+  exempted (`# noqa`, `# ruff: noqa`, or any ignore setting in
+  `pyproject.toml`), if `max-complexity` is not 10, or if a listed function
+  loses its exemption or no longer needs it (Ruff `RUF100`). The list may
+  only shrink, and shrinks when a function is fixed.
 - Fix the other violations: `TypeError` for a non-mapping config (no caller
   or test relied on `ValueError`); `# noqa` with a reason for `S608` on table
   identifiers from config and for `S105` on the `<redacted>` marker.
