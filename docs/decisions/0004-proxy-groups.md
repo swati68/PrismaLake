@@ -1,7 +1,6 @@
 # 4. Proxy groups for the Data Humanism analysis
 
-- **Status:** Accepted by Member 3. PLAN §10 asks for team agreement, so
-  Members 1 and 2 confirm it in the pull request review.
+- **Status:** Accepted
 - **Date:** 2026-12-05
 - **Decided by:** Member 3 (Ashley Goluoglu), owner of `analysis/`
 - **Feature:** analysis (`analysis/`)

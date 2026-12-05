@@ -48,8 +48,7 @@ The proposed proxy groups follow the PLAN:
 - English level, if the data has it.
 
 They are proxies, never demographic labels. Their definitions are in
-[ADR 4: Proxy groups](0004-proxy-groups.md); Members 1 and 2 confirm them in
-that pull request's review.
+[ADR 4: Proxy groups](0004-proxy-groups.md).
 
 ### D4. Chart library chosen in the analysis batch
 
