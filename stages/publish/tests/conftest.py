@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 from psycopg import sql
+from pyspark.sql import functions as sf
 
 from common.config import ROOT, load_config, table_name
 from common.contracts import spark_rows, spark_schema
@@ -68,9 +69,16 @@ def remove_test_runs(spark, config, run_ids: list[str]) -> None:
                 ),
                 (run_ids,),
             )
-    matches = table_name(config, "lake.matches")
-    for run_id in run_ids:
-        spark.sql(f"DELETE FROM {matches} WHERE run_id = '{run_id}'")
+    overwrite_lake_runs(spark, config, run_ids, [])
+
+
+def overwrite_lake_runs(spark, config, run_ids: list[str], rows: list[dict]) -> None:
+    """Replace the runs' lake.matches rows with `rows`; no rows deletes them.
+
+    Iceberg's overwrite-by-filter keeps the run IDs out of SQL text.
+    """
+    frame = spark.createDataFrame(spark_rows("lake.matches", rows), spark_schema("lake.matches"))
+    frame.writeTo(table_name(config, "lake.matches")).overwrite(sf.col("run_id").isin(run_ids))
 
 
 @pytest.fixture
@@ -98,3 +106,13 @@ def write_lake_matches(spark, config):
         append_rows(frame, config, "lake.matches")
 
     return write
+
+
+@pytest.fixture
+def replace_lake_run(spark, config):
+    """Replace one run's rows in lake.matches with new contract-valid rows."""
+
+    def replace(run_id: str, rows: list[dict]) -> None:
+        overwrite_lake_runs(spark, config, [run_id], rows)
+
+    return replace

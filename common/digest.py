@@ -72,14 +72,14 @@ def compute_run_digest(frame) -> str:
     instant's microseconds since the epoch, which does not depend on the session
     or executor time zone. Executors rebuild an aware UTC datetime from it.
     """
-    from pyspark.sql import functions as F  # noqa: N812 (the PySpark convention)
+    from pyspark.sql import functions as sf
 
     columns = [
-        _reject_nan(F, name) if _SPARK_TYPES[name] == "DOUBLE" else F.col(name)
+        _reject_nan(sf, name) if _SPARK_TYPES[name] == "DOUBLE" else sf.col(name)
         for name in MATCH_COLUMNS
         if name != "computed_at"
     ]
-    prepared = frame.select(*columns, F.unix_micros("computed_at").alias(_COMPUTED_AT_MICROS))
+    prepared = frame.select(*columns, sf.unix_micros("computed_at").alias(_COMPUTED_AT_MICROS))
     job_hashes = prepared.groupBy("job_id").applyInPandas(
         _hash_job_frame, schema="job_id STRING, job_hash STRING"
     )
