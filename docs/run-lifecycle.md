@@ -333,8 +333,10 @@ every match column, the `(job_id, run_id, rank)` index and `latest_matches`.
    rows and commit. `latest_matches` switches to r atomically at commit;
    readers see either the previous run or all of r, never a partial run. If
    the re-check under the lock finds r already published, the transaction
-   rolls back and the flow goes to step 7: a same digest is the no-op path
-   (`SUCCEEDED`), a different digest is rejected (`FAILED`). Staging rows left
+   inserts nothing, deletes r's staged rows and commits, and the flow goes to
+   step 7: a same digest is the no-op path (`SUCCEEDED`), a different digest
+   is rejected (`FAILED`). If the inserted row count differs from the audited
+   `row_count`, the transaction rolls back and the attempt fails. Staging rows left
    by a rollback are deleted by the next attempt before it stages
    ([ADR 1](decisions/0001-publication.md) D1).
 7. Append a `SUCCEEDED` or `FAILED` publish event to `lake.run_manifest`. A

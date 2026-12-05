@@ -166,15 +166,20 @@ guard.
    - nulls as `null`;
    - `computed_at` as UTC ISO-8601 with microseconds and `+00:00`.
 
-   The bytes are UTF-8.
+   The bytes are UTF-8. A value of the wrong type (a non-integer rank, a
+   non-string ID, a naive timestamp) or a NaN score raises an error rather
+   than being converted, so equal content always encodes to equal bytes.
 2. **Row hash:** SHA-256 of the canonical row.
 3. **Job hash**, computed on executors with one group per `job_id`: SHA-256 of
-   the job's row hashes (hex) joined in `(rank, candidate_id)` order.
+   the job's row hashes (hex), each followed by `"\n"`, in
+   `(rank, candidate_id, row hash)` order. The row hash breaks ties, so even
+   rows the audit would reject hash in a fixed order.
 4. **Run digest**, computed on the driver: SHA-256 of `"<job_id>:<job hash>\n"`
    lines sorted by `job_id`. Only one short line per job, about 142K at 1x,
    reaches the driver.
 
-A pure-Python function produces the same digest from plain rows, for fixtures
+The functions are `compute_run_digest(frame)` (Spark) and
+`compute_run_digest_from_rows(rows)` (pure Python). The pure-Python function produces the same digest from plain rows, for fixtures
 and tests. Both paths share the canonical encoding function.
 
 **Why:**
@@ -211,6 +216,31 @@ Publish appends one manifest event through `common.run_logging.log_run` with:
 - `rows_in` = the LSH rows read;
 - `rows_out` = the rows inserted into `prismalake.matches`. This is 0 on the
   same-digest no-op path.
+
+A conflicting digest is recorded as a `FAILED` event and then raised, so the
+task fails (run-lifecycle §7). If the snapshot lookup itself fails, before
+`log_run` starts, no event is written; absence of an event is not success, and
+a rerun recovers.
+
+### D9. Implementation details
+
+- **Re-check under the lock.** If the ledger already holds r when the swap
+  takes the lock, publish inserts nothing, deletes r's staged rows and
+  commits. A same digest ends as the no-op path (`SUCCEEDED`); a different
+  digest is rejected (`FAILED`). Committing the staged-row delete leaves
+  nothing behind for the next attempt.
+- **Audit order.** Rule 2 also counts nulls in required columns. When a column
+  is missing or has the wrong type, the audit reports only that and skips the
+  value rules, which would fail on the wrong type anyway.
+- **NaN.** The audit's 0–1 range rule rejects NaN scores; the digest also
+  rejects NaN as a second guard.
+- **Tests.** Publish tests use fresh `run_id` values and clean up with the
+  bootstrap role, which may delete ledger rows. The writer role never can.
+  The tests never republish the fixture run, whose ledger digest still uses
+  the fixture-script algorithm until #32.
+- **`spark-submit` jars.** Until PR #29 merges, which loads configured jars on
+  the driver classpath in `common/spark.py`, the stage command needs
+  `--jars` with the Iceberg and PostgreSQL jars. See `stages/publish/README.md`.
 
 ## Consequences
 
