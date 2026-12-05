@@ -42,7 +42,7 @@ in:
 Deciding this means comparing about 7.1 million lake rows (top 50 for each of
 about 142K jobs, at 1x) with the rows already published. Reading both sides in
 full on every retry would be expensive. Publish instead computes a
-**digest** (`content_sha256`): a 64-character SHA-256 fingerprint of the
+**digest** (`content_sha256`): a 64-character SHA-256 hash of the
 run's content. If any value in any row changes, the digest changes. The
 digest is stored in the ledger when the run is published. A retry recomputes
 it from the lake and compares two 64-character strings.
@@ -56,7 +56,7 @@ was published for each run, from which lake snapshot, and how many rows.
 flowchart TD
     L["lake.matches (Iceberg)<br/>run r, matcher = lsh<br/>about 7.1M rows at 1x"]
     A["1. Audit<br/>executors count rule violations"]
-    D["2. Digest<br/>executors fingerprint their rows"]
+    D["2. Digest<br/>executors hash their rows"]
     C{"3. Ledger check<br/>is r already published?"}
     S["4. Stage<br/>executors write rows to<br/>prismalake.matches_staging (JDBC)"]
     W["5. Swap: one PostgreSQL transaction<br/>lock, re-check, move rows,<br/>check count, insert ledger row"]
@@ -124,7 +124,7 @@ These nine numbers are the **partial result** of one partition.
 
 ### 4.3 Combining, then the driver
 
-The fingerprint must describe the whole run, but each partition sees only its
+The digest must describe the whole run, but each partition sees only its
 own rows. Spark combines the partial results by adding them: count with
 count, sum of word 0 with sum of word 0, and so on. Adding the sums of
 partition A and partition B gives exactly the sums over A and B together.
