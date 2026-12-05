@@ -328,8 +328,9 @@ examples; the pipeline runner and tests invoke/validate future stages rather
 than implement them. The serving ledger/view and associated tests are shared
 DDL/contracts; the ledger design is decided by Member 3, and the publisher's
 staging, locking and empty-run policies are decided in
-[ADR 1](../docs/decisions/0001-publication.md). Member 2/3 implementation
-directories contain instructions and placeholders only.
+[ADR 1](../docs/decisions/0001-publication.md) and implemented in
+`stages/publish/`. The Member 2 directories and `analysis/` contain
+instructions and placeholders only.
 
 The foundation supports GitHub handoff and independent local development. It
 is not a completed pipeline or verified remote deployment. Member 3 declared the

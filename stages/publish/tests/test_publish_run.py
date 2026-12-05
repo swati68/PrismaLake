@@ -11,22 +11,25 @@ from common.tables import current_snapshot_id, read_table
 from stages.publish.core import AuditFailedError, ConflictingDigestError, PublicationDecision
 from stages.publish.run import publish_run
 from stages.publish.serving import (
-    STAGING_TABLE,
     StagedRowCountError,
     prepare_staging,
     publish_staged_rows,
     stage_rows,
+    staging_table_name,
 )
 
 pytestmark = pytest.mark.integration
 
 COLUMNS = list(schema("prismalake.matches")["properties"])
 COLUMN_LIST = sql.SQL(", ").join(map(sql.Identifier, COLUMNS))
-STAGING = sql.Identifier(*STAGING_TABLE.split("."))
 
 
 def serving_table(config, logical: str) -> sql.Identifier:
     return sql.Identifier(*table_name(config, logical).split("."))
+
+
+def staging_table(config) -> sql.Identifier:
+    return sql.Identifier(*staging_table_name(config).split("."))
 
 
 def as_served(rows: list[dict]) -> list[tuple]:
@@ -71,7 +74,8 @@ def fetch_ledger_row(config, run_id: str):
 def count_staged_rows(config, run_id: str) -> int:
     with connect(config, "serving") as connection:
         return connection.execute(
-            sql.SQL("SELECT count(*) FROM {} WHERE run_id = %s").format(STAGING), (run_id,)
+            sql.SQL("SELECT count(*) FROM {} WHERE run_id = %s").format(staging_table(config)),
+            (run_id,),
         ).fetchone()[0]
 
 
@@ -219,7 +223,8 @@ def test_swap_rejects_a_staged_row_count_below_the_audit(
     with connect(config, "serving") as connection:
         # An overlapping attempt of the same run deleted part of this attempt's staging.
         connection.execute(
-            sql.SQL("DELETE FROM {} WHERE run_id = %s AND rank > 3").format(STAGING), (run_id,)
+            sql.SQL("DELETE FROM {} WHERE run_id = %s AND rank > 3").format(staging_table(config)),
+            (run_id,),
         )
     with pytest.raises(StagedRowCountError):
         publish_staged_rows(
@@ -297,7 +302,9 @@ def insert_staged_rows(config, rows: list[dict]) -> None:
         with connection.cursor() as cursor:
             cursor.executemany(
                 sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
-                    STAGING, COLUMN_LIST, sql.SQL(", ").join([sql.Placeholder()] * len(COLUMNS))
+                    staging_table(config),
+                    COLUMN_LIST,
+                    sql.SQL(", ").join([sql.Placeholder()] * len(COLUMNS)),
                 ),
                 [tuple(row[name] for name in COLUMNS) for row in rows],
             )
