@@ -377,20 +377,21 @@ exactly its five current fields:
   with PostgreSQL `clock_timestamp()`, not the transaction-start `now()`, so a
   later-committing run cannot carry an earlier timestamp.
 
+### Publication items decided in ADR 1
+
+*[Decided (Member 3)]* in [ADR 1: Publication](decisions/0001-publication.md):
+the shared staging table `prismalake.matches_staging` and its cleanup (D1), the
+`SHARE ROW EXCLUSIVE` lock on `prismalake.published_runs` (D2), failing the
+audit on a run with zero LSH rows (D3), auditing deletions against the current
+raw tables without filtering rows (D4), the audit rules (D5) and the scalable
+`content_sha256` algorithm in `common/digest.py` (D6).
+
 ### Open publication items
 
 *[Open (Member 3)]*, with the members named:
 
-- Staging table name and lifecycle, and the lock mechanism serializing
-  publishers.
-- Computing `content_sha256` at cluster scale without collecting rows to the
-  driver. The fixture helper `payload_digest` in `scripts/generate_fixtures.py`
-  sorts canonical JSON in Python and suits fixture-sized data only.
-- Re-checking deletions at publication time against a newer raw snapshot, and
-  post-publication deletion visibility (with Members 1 and 2). Step 2 currently
-  checks against the snapshots the match run used.
-- Empty-run policy. Under the current view definition, publishing a run with
-  zero rows would make `latest_matches` empty.
+- Post-publication deletion visibility, bounded by the refresh interval (with
+  Member 1, [#31](https://github.com/swati68/PrismaLake/issues/31)).
 - Refresh interval for publication (with Member 1).
 - Whether a recomputation under a new `run_id` reruns every stage or reuses
   earlier upstream outputs (with Members 1 and 2).
@@ -407,7 +408,7 @@ exactly its five current fields:
 | Match | One matcher task fails | Other slices intact | Rerun that task only; it replaces its own slice *[Proposed — confirm with Members 1 and 2]* |
 | Match | Concurrent commit conflict | Losing commit not applied | Iceberg retries the commit or the task reruns; HDFS concurrency unverified *[Open (Member 1)]* |
 | Publish | Audit fails | Nothing in PostgreSQL; `FAILED` event | Nothing was published *[Decided (Member 3)]*; fix upstream and rerun, under r or a new `run_id` per the immutable-run convention *[Proposed — confirm with all stage owners]* |
-| Publish | JDBC staging write fails | Partial staging rows, invisible to the app | Rerun restages; cleanup method *[Open (Member 3)]* |
+| Publish | JDBC staging write fails | Partial staging rows, invisible to the app | Rerun deletes run r's staged rows, then restages *[Decided (Member 3)]* |
 | Publish | Transaction fails or aborts | PostgreSQL rolls back; previous run still latest | Rerun from step 4 *[Decided (Member 3)]* |
 | Publish | After commit, before manifest append | Run published, no event | Rerun takes the same-digest no-op path and appends the event *[Decided (Member 3)]* |
 | Publish | Different digest for a published `run_id` | Published run unchanged; `FAILED` event | Use a new `run_id` *[Decided (Member 3)]* |
@@ -430,7 +431,7 @@ exactly its five current fields:
 | Snapshot pinning and table-based metadata access for matching | Members 1 and 2, with Member 3 |
 | Manifest status vocabulary, attempt identity and `input_snapshot_id` meaning | All members |
 | Include `matcher` in the manifest attempt identity, now `(run_id, stage, started_at)` | All members |
-| Staging table, publisher lock, scalable digest | Member 3 |
-| Deletion re-check at publication and post-publication visibility | Member 3 with Members 1 and 2 |
-| Empty-run policy and refresh interval | Member 3 with Member 1 |
+| Resolved: staging table, publisher lock, scalable digest ([ADR 1](decisions/0001-publication.md)) | Member 3 (decided) |
+| Resolved: deletion check at publication ([ADR 1](decisions/0001-publication.md)); open: post-publication visibility ([#31](https://github.com/swati68/PrismaLake/issues/31)) | Member 3 with Member 1 |
+| Resolved: empty-run policy ([ADR 1](decisions/0001-publication.md)); open: refresh interval | Member 3 with Member 1 |
 | Analyze entry point, place in the DAG, outputs and rerun behavior | Member 3 with Member 1 |
