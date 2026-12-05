@@ -68,8 +68,9 @@ spark-submit stages/<stage>/run.py --config conf/<env>.yaml --run-id <id>
 ```
 
 Owners add `run.py`, `core.py`, a module README and fixture tests when their
-implementation phase is authorized. Analysis lives in `analysis/`; its exact
-entry-point filename is not specified by the PLAN.
+implementation phase is authorized. Analysis lives in `analysis/`; the PLAN does not
+name its entry point, and [ADR 2](docs/decisions/0002-analysis-scope.md) sets
+it to `analysis/run.py` with the stage CLI.
 
 ## Stack and environments
 

@@ -7,8 +7,9 @@ contributes report sections; Member 1 retains ownership of the benchmark harness
 - Inputs: agreed lake tables and `lake.run_manifest`, read through table
   interfaces without importing stage implementations. Outputs: charts and
   aggregate exports, Spark analysis jobs, and NYU JupyterHub notebooks. Analysis
-  must run on fixtures; record its stage timing/counts per the PLAN. Its exact
-  entry-point filename is not specified yet.
+  must run on fixtures; record its stage timing/counts per the PLAN. Its entry
+  point is `analysis/run.py` with the stage CLI
+  ([ADR 2](../docs/decisions/0002-analysis-scope.md)).
 - Analyze information loss by `unmapped_text_ratio`, overlapping score ranges, each
   group's share of top-50 slots versus the candidate pool, and visibility gains
   or losses between semantic and keyword matchers. Trace one anonymized

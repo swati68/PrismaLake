@@ -162,9 +162,9 @@ application, with the same `run_id` in every task of a run. *[PLAN]*
 spark-submit stages/<stage>/run.py --config conf/<env>.yaml --run-id <id>
 ```
 
-Analysis lives in `analysis/`, and its entry-point filename is not specified by
-the PLAN. It is expected to accept the same `--config` and `--run-id`
-arguments. *[Open (Member 3)]* Airflow only calls entry points and holds no
+Analysis lives in `analysis/`. Its entry point is `analysis/run.py`, with the
+same `--config` and `--run-id` arguments as every stage. *[Decided (Member 3)]*
+in [ADR 2](decisions/0002-analysis-scope.md). Airflow only calls entry points and holds no
 business logic. *[PLAN]* Schedule interval, retry counts and backfill policy are
 *[Open (Member 1)]*.
 
@@ -438,4 +438,4 @@ raw tables without filtering rows (D4), the audit rules (D5) and the scalable
 | Resolved: staging table, publisher lock, scalable digest ([ADR 1](decisions/0001-publication.md)) | Member 3 (decided) |
 | Resolved: deletion check at publication ([ADR 1](decisions/0001-publication.md)); open: post-publication visibility ([#31](https://github.com/swati68/PrismaLake/issues/31)) | Member 3 with Member 1 |
 | Resolved: empty-run policy ([ADR 1](decisions/0001-publication.md)); open: refresh interval | Member 3 with Member 1 |
-| Analyze entry point, place in the DAG, outputs and rerun behavior | Member 3 with Member 1 |
+| Resolved: analyze entry point ([ADR 2](decisions/0002-analysis-scope.md)); open: place in the DAG, outputs and rerun behavior | Member 3 with Member 1 |

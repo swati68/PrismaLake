@@ -70,7 +70,14 @@ at once. It does not conflict with `ACCESS SHARE`, so app reads of
 PostgreSQL requires UPDATE, DELETE or TRUNCATE for any lock mode stronger than
 `ROW EXCLUSIVE`, and the writer has all three revoked on `published_runs`. It
 holds UPDATE and DELETE on `prismalake.matches`. Only publishers write to
-`prismalake.matches`, so locking it serializes exactly the publishers. After the lock, publish checks the ledger for r
+`prismalake.matches`, so locking it serializes exactly the publishers.
+
+Under the lock, after inserting from staging, the publisher compares the
+number of rows inserted with the audited `row_count`. If they differ, it rolls
+back and the attempt fails. Staging runs outside the lock, so two overlapping
+attempts of the same run (for example an Airflow retry while a stuck attempt
+is still running) can delete each other's staged rows. This check stops a
+partial run from ever being published under a full `row_count` and digest. After the lock, publish checks the ledger for r
 again, inserts the rows, and takes `published_at` from `clock_timestamp()`.
 
 **Why:**

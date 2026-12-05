@@ -252,7 +252,8 @@ same-digest no-op path.
 Member 3 also chooses analysis implementation, notebooks, charts, anonymization
 and report presentation within the PLAN's humanist requirements. Proxy groups,
 English-level availability, uncertainty interpretation and analysis metric
-semantics need agreement with Member 2 and the affected data owner. The listed
+semantics need agreement with Members 1 and 2; Member 3 proposes them
+([ADR 2](../docs/decisions/0002-analysis-scope.md)). The listed
 proxy families are prescribed; their thresholds and operational definitions are
 not finalized here. No findings, portraits or chart implementation exist yet.
 
