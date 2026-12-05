@@ -1,3 +1,5 @@
+import uuid
+
 import psycopg
 import pytest
 from psycopg import sql
@@ -8,10 +10,12 @@ from common.contracts import schema, spark_rows, spark_schema, utc
 from common.digest import compute_run_digest_from_rows
 from common.jdbc import connect
 from common.tables import current_snapshot_id, read_table
+from stages.publish import run as publish_module
 from stages.publish.core import AuditFailedError, ConflictingDigestError, PublicationDecision
 from stages.publish.run import publish_run
 from stages.publish.serving import (
     StagedRowCountError,
+    discard_staged_attempt,
     prepare_staging,
     publish_staged_rows,
     stage_rows,
@@ -156,14 +160,14 @@ def test_conflicting_digest_is_rejected(spark, config, published_run, replace_la
     assert fetch_publish_events(spark, config, run_id)[-1].status == "FAILED"
 
 
-def test_leftover_staged_rows_are_replaced(
+def test_crashed_attempt_rows_are_not_published_and_are_removed(
     spark, config, new_run_id, build_matches, write_lake_matches
 ):
     run_id = new_run_id()
     rows = build_matches(run_id, matchers=("lsh",))
     stale = [{**row, "candidate_id": f"stale_{index}"} for index, row in enumerate(rows[:3])]
-    prepare_staging(config, run_id)
-    insert_staged_rows(config, stale)
+    prepare_staging(config)
+    insert_staged_rows(config, stale, new_attempt_id())
     write_lake_matches(rows)
     publish_run(spark, config, run_id)
     assert fetch_served_rows(config, run_id) == as_served(rows)
@@ -202,11 +206,17 @@ def test_failed_swap_rolls_back_and_keeps_the_previous_run_latest(
     run_id = new_run_id()
     rows = build_matches(run_id, matchers=("lsh",))
     invalid = [*rows[:-1], {**rows[-1], "rank": 99}]  # violates the serving CHECK on rank
-    prepare_staging(config, run_id)
-    insert_staged_rows(config, invalid)
+    attempt_id = new_attempt_id()
+    prepare_staging(config)
+    insert_staged_rows(config, invalid, attempt_id)
     with pytest.raises(psycopg.errors.CheckViolation):
         publish_staged_rows(
-            config, run_id, input_snapshot_id=None, row_count=len(rows), digest="c" * 64
+            config,
+            run_id,
+            attempt_id=attempt_id,
+            input_snapshot_id=None,
+            row_count=len(rows),
+            digest="c" * 64,
         )
     assert_swap_left_no_trace(config, run_id, previous_run_id)
 
@@ -217,20 +227,89 @@ def test_swap_rejects_a_staged_row_count_below_the_audit(
     previous_run_id, _, _ = published_run
     run_id = new_run_id()
     rows = build_matches(run_id, matchers=("lsh",))
-    prepare_staging(config, run_id)
-    frame = spark.createDataFrame(spark_rows("lake.matches", rows), spark_schema("lake.matches"))
-    stage_rows(frame, config)
-    with connect(config, "serving") as connection:
-        # An overlapping attempt of the same run deleted part of this attempt's staging.
-        connection.execute(
-            sql.SQL("DELETE FROM {} WHERE run_id = %s AND rank > 3").format(staging_table(config)),
-            (run_id,),
-        )
+    attempt_id = new_attempt_id()
+    prepare_staging(config)
+    stage_rows(as_frame(spark, rows), config, attempt_id)
+    delete_part_of_attempt(config, attempt_id)  # a partial JDBC write
     with pytest.raises(StagedRowCountError):
         publish_staged_rows(
-            config, run_id, input_snapshot_id=None, row_count=len(rows), digest="d" * 64
+            config,
+            run_id,
+            attempt_id=attempt_id,
+            input_snapshot_id=None,
+            row_count=len(rows),
+            digest="d" * 64,
         )
     assert_swap_left_no_trace(config, run_id, previous_run_id)
+
+
+def test_failed_publish_discards_its_own_staged_rows(
+    spark, config, published_run, new_run_id, build_matches, write_lake_matches, monkeypatch
+):
+    previous_run_id, _, _ = published_run
+    run_id = new_run_id()
+    rows = build_matches(run_id, matchers=("lsh",))
+    write_lake_matches(rows)
+    other_attempt_id = new_attempt_id()
+    insert_staged_rows(config, rows[:2], other_attempt_id)
+
+    def stage_partially(matches, stage_config, attempt_id):
+        stage_rows(matches, stage_config, attempt_id)
+        delete_part_of_attempt(stage_config, attempt_id)
+
+    monkeypatch.setattr(publish_module, "stage_rows", stage_partially)
+    with pytest.raises(StagedRowCountError):
+        publish_run(spark, config, run_id)
+    assert_swap_left_no_trace(config, run_id, previous_run_id)
+    assert count_staged_rows(config, run_id) == 2  # only the other attempt's rows remain
+    discard_staged_attempt(config, other_attempt_id)
+    assert count_staged_rows(config, run_id) == 0
+
+
+def test_overlapping_attempts_publish_only_their_own_rows(spark, config, new_run_id, build_matches):
+    run_id = new_run_id()
+    rows_a = build_matches(run_id, matchers=("lsh",))
+    rows_b = [{**row, "skill_score": 0.123} for row in rows_a]  # same count, other content
+    attempt_a, attempt_b = new_attempt_id(), new_attempt_id()
+    prepare_staging(config)
+    stage_rows(as_frame(spark, rows_a), config, attempt_a)
+    stage_rows(as_frame(spark, rows_b), config, attempt_b)
+    digest_a = compute_run_digest_from_rows(rows_a)
+    result_a = publish_staged_rows(
+        config,
+        run_id,
+        attempt_id=attempt_a,
+        input_snapshot_id=None,
+        row_count=len(rows_a),
+        digest=digest_a,
+    )
+    assert result_a == (PublicationDecision.PUBLISH, len(rows_a))
+    assert fetch_served_rows(config, run_id) == as_served(rows_a)
+    assert fetch_ledger_row(config, run_id)[4] == digest_a
+    assert count_staged_rows(config, run_id) == 0
+    result_b = publish_staged_rows(
+        config,
+        run_id,
+        attempt_id=attempt_b,
+        input_snapshot_id=None,
+        row_count=len(rows_b),
+        digest=compute_run_digest_from_rows(rows_b),
+    )
+    assert result_b == (PublicationDecision.CONFLICTING_DIGEST, 0)
+    assert fetch_served_rows(config, run_id) == as_served(rows_a)
+    assert count_staged_rows(config, run_id) == 0
+
+
+def test_prepare_staging_adds_attempt_id_to_an_old_layout_table(config):
+    prepare_staging(config)
+    with connect(config, "serving") as connection:
+        # The publisher owns staging, so it can restore the layout from before attempt_id.
+        connection.execute(
+            sql.SQL("ALTER TABLE {} DROP COLUMN attempt_id").format(staging_table(config))
+        )
+    assert "attempt_id" not in fetch_staging_columns(config)
+    prepare_staging(config)
+    assert "attempt_id" in fetch_staging_columns(config)
 
 
 def test_swap_runs_with_the_serving_writer_privileges(config, new_run_id, build_matches):
@@ -245,11 +324,13 @@ def test_swap_runs_with_the_serving_writer_privileges(config, new_run_id, build_
             )
     run_id = new_run_id()
     rows = build_matches(run_id, matchers=("lsh",))
-    prepare_staging(config, run_id)
-    insert_staged_rows(config, rows)
+    attempt_id = new_attempt_id()
+    prepare_staging(config)
+    insert_staged_rows(config, rows, attempt_id)
     decision, inserted = publish_staged_rows(
         config,
         run_id,
+        attempt_id=attempt_id,
         input_snapshot_id=None,
         row_count=len(rows),
         digest=compute_run_digest_from_rows(rows),
@@ -271,12 +352,18 @@ def test_swap_rechecks_the_ledger_under_the_lock(
 ):
     run_id = new_run_id()
     rows = build_matches(run_id, matchers=("lsh",))
-    prepare_staging(config, run_id)
-    insert_staged_rows(config, rows)
+    attempt_id = new_attempt_id()
+    prepare_staging(config)
+    insert_staged_rows(config, rows, attempt_id)
     insert_ledger_row(config, run_id, ledger_digest, len(rows))
     ledger_before = fetch_ledger_row(config, run_id)
     result = publish_staged_rows(
-        config, run_id, input_snapshot_id=None, row_count=len(rows), digest="e" * 64
+        config,
+        run_id,
+        attempt_id=attempt_id,
+        input_snapshot_id=None,
+        row_count=len(rows),
+        digest="e" * 64,
     )
     assert result == (decision, 0)
     assert fetch_served_rows(config, run_id) == []
@@ -297,17 +384,46 @@ def assert_swap_left_no_trace(config, run_id: str, previous_run_id: str) -> None
     assert fetch_latest_run_ids(config) == {previous_run_id}
 
 
-def insert_staged_rows(config, rows: list[dict]) -> None:
+def new_attempt_id() -> str:
+    return uuid.uuid4().hex
+
+
+def as_frame(spark, rows: list[dict]):
+    return spark.createDataFrame(spark_rows("lake.matches", rows), spark_schema("lake.matches"))
+
+
+def insert_staged_rows(config, rows: list[dict], attempt_id: str) -> None:
     with connect(config, "serving") as connection:
         with connection.cursor() as cursor:
             cursor.executemany(
-                sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
+                sql.SQL("INSERT INTO {} ({}, attempt_id) VALUES ({})").format(
                     staging_table(config),
                     COLUMN_LIST,
-                    sql.SQL(", ").join([sql.Placeholder()] * len(COLUMNS)),
+                    sql.SQL(", ").join([sql.Placeholder()] * (len(COLUMNS) + 1)),
                 ),
-                [tuple(row[name] for name in COLUMNS) for row in rows],
+                [(*(row[name] for name in COLUMNS), attempt_id) for row in rows],
             )
+
+
+def delete_part_of_attempt(config, attempt_id: str) -> None:
+    with connect(config, "serving") as connection:
+        connection.execute(
+            sql.SQL("DELETE FROM {} WHERE attempt_id = %s AND rank > 3").format(
+                staging_table(config)
+            ),
+            (attempt_id,),
+        )
+
+
+def fetch_staging_columns(config) -> set[str]:
+    schema_name, table = staging_table_name(config).split(".")
+    with connect(config, "serving") as connection:
+        rows = connection.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = %s AND table_name = %s",
+            (schema_name, table),
+        ).fetchall()
+    return {row[0] for row in rows}
 
 
 def insert_ledger_row(config, run_id: str, digest: str, row_count: int) -> None:

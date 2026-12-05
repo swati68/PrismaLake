@@ -1,4 +1,5 @@
 import copy
+import uuid
 
 import pytest
 from psycopg import sql
@@ -67,12 +68,14 @@ def test_publish_uses_the_configured_matches_table_and_its_staging(
 ):
     run_id = new_run_id()
     rows = build_matches(run_id, matchers=("lsh",))
-    prepare_staging(alternate_config, run_id)
+    attempt_id = uuid.uuid4().hex
+    prepare_staging(alternate_config)
     frame = spark.createDataFrame(spark_rows("lake.matches", rows), spark_schema("lake.matches"))
-    stage_rows(frame, alternate_config)
+    stage_rows(frame, alternate_config, attempt_id)
     decision, inserted = publish_staged_rows(
         alternate_config,
         run_id,
+        attempt_id=attempt_id,
         input_snapshot_id=None,
         row_count=len(rows),
         digest=compute_run_digest_from_rows(rows),
