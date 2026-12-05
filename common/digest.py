@@ -4,20 +4,19 @@
    sorted keys, shortest round-trip floats, nulls as `null` and `computed_at` as
    UTC ISO-8601 with microseconds, encoded as UTF-8.
 2. Row hash: SHA-256 of the canonical row.
-3. Job hash: SHA-256 of the job's row hashes (hex), one per line, in
-   `(rank, candidate_id, row hash)` order; the row hash breaks ties, so rows that
-   share a rank and candidate still give one digest.
-4. Bucket: the first two hex characters of SHA-256(`job_id`, UTF-8), 256 buckets.
-5. Bucket hash: SHA-256 of the bucket's `"<job_id>:<job hash>"` lines, sorted by
-   `job_id` and joined by `"\\n"`.
-6. Run digest: SHA-256 of the `"<bucket>:<bucket hash>"` lines of the non-empty
-   buckets, sorted by bucket and joined by `"\\n"`. A run with no rows has no
-   buckets, so its digest is SHA-256 of zero bytes (`EMPTY_RUN_DIGEST`).
+3. Eight words: the row hash's 32 bytes read as eight big-endian unsigned 32-bit
+   integers, `w_i = int.from_bytes(hash[4*i:4*i+4], "big")`.
+4. Nine sums: the run's row count and, for each word position, the exact sum of
+   that word over every row.
+5. Run digest: SHA-256 of `"<count>:<s0>:...:<s7>"` (base-10, ASCII). A run with
+   no rows has count and sums zero (`EMPTY_RUN_DIGEST`).
 
-The pure-Python path and the Spark path share every hashing function, so Spark's
-own JSON and float formatting never affect the digest. The Spark path hashes jobs
-and buckets on executors; at most 256 bucket hashes reach the driver, however many
-jobs the run has.
+Addition is commutative and associative, so the digest ignores row order and
+partitioning, and a duplicated row changes the count. The pure-Python path and
+the Spark path share every hashing function, so Spark's own JSON and float
+formatting never affect the digest. In Spark, executors hash rows from Arrow
+batches (`mapInArrow`); one row of nine numbers reaches the driver and no rows
+are shuffled.
 """
 
 from __future__ import annotations
@@ -25,8 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
 from common.contracts import schema
@@ -40,9 +38,11 @@ _NULLABLE = {
 }
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _COMPUTED_AT_MICROS = "computed_at_micros"
-_BUCKET_HEX_CHARACTERS = 2
-BUCKET_COUNT = 16**_BUCKET_HEX_CHARACTERS
-EMPTY_RUN_DIGEST = hashlib.sha256(b"").hexdigest()
+WORD_COUNT = 8
+_WORD_BYTES = 4
+_WORD_COLUMNS = tuple(f"word_{index}" for index in range(WORD_COUNT))
+_WORD_SCHEMA = ", ".join(f"{name} LONG" for name in _WORD_COLUMNS)
+_SUM_TYPE = "decimal(38,0)"
 
 
 class MatchTypeError(TypeError):
@@ -67,23 +67,34 @@ def encode_row_canonically(row: Mapping) -> bytes:
 
 def compute_run_digest_from_rows(rows: Iterable[Mapping]) -> str:
     """Digest plain rows in one process; for fixtures, tests and small inputs."""
-    rows_by_job = defaultdict(list)
+    count = 0
+    word_sums = [0] * WORD_COUNT
     for row in rows:
-        rows_by_job[row["job_id"]].append(row)
-    job_hashes_by_bucket = defaultdict(list)
-    for job_id, job_rows in rows_by_job.items():
-        job_hashes_by_bucket[assign_bucket(job_id)].append((job_id, hash_job_rows(job_rows)))
-    return combine_bucket_hashes(
-        (bucket, hash_bucket(job_hashes)) for bucket, job_hashes in job_hashes_by_bucket.items()
-    )
+        count += 1
+        for index, word in enumerate(hash_row_words(row)):
+            word_sums[index] += word
+    return combine_word_sums(count, word_sums)
 
 
 def compute_run_digest(frame) -> str:
-    """Digest a Spark DataFrame of matches; at most 256 `(bucket, bucket_hash)` rows reach the driver.
+    """Digest a Spark DataFrame of matches; one row reaches the driver; no rows are shuffled.
 
     UTC guarantee: `computed_at` leaves Spark as `unix_micros(computed_at)`, the
     instant's microseconds since the epoch, which does not depend on the session
     or executor time zone. Executors rebuild an aware UTC datetime from it.
+    """
+    (totals,) = aggregate_row_words(frame).collect()
+    word_sums = [int(totals[f"word_sum_{index}"]) for index in range(WORD_COUNT)]
+    return combine_word_sums(int(totals.row_count), word_sums)
+
+
+def aggregate_row_words(frame):
+    """Return one row: `row_count` and the exact sums `word_sum_0` ... `word_sum_7`.
+
+    Executors hash rows and add up partial sums; only those partial results move,
+    to one partition, for the final sum. Sums are exact `DECIMAL(38,0)`: each
+    word is below 2**32, so they stay exact up to about 10**38 / 2**32, or
+    2.3 * 10**28 rows. An empty frame gives zeros.
     """
     from pyspark.sql import functions as sf
 
@@ -93,41 +104,37 @@ def compute_run_digest(frame) -> str:
         if name != "computed_at"
     ]
     prepared = frame.select(*columns, sf.unix_micros("computed_at").alias(_COMPUTED_AT_MICROS))
-    job_hashes = prepared.groupBy("job_id").applyInPandas(
-        _hash_job_frame, schema="bucket STRING, job_id STRING, job_hash STRING"
+    words = prepared.mapInArrow(_hash_batches, schema=_WORD_SCHEMA)
+    zero = sf.lit(0).cast(_SUM_TYPE)
+    return words.agg(
+        sf.count(sf.lit(1)).alias("row_count"),
+        *[
+            sf.coalesce(sf.sum(sf.col(f"word_{index}").cast(_SUM_TYPE)), zero).alias(
+                f"word_sum_{index}"
+            )
+            for index in range(WORD_COUNT)
+        ],
     )
-    bucket_hashes = job_hashes.groupBy("bucket").applyInPandas(
-        _hash_bucket_frame, schema="bucket STRING, bucket_hash STRING"
+
+
+def hash_row_words(row: Mapping) -> tuple[int, ...]:
+    """Split the row's SHA-256 into eight big-endian unsigned 32-bit words."""
+    digest = hashlib.sha256(encode_row_canonically(row)).digest()
+    return tuple(
+        int.from_bytes(digest[start : start + _WORD_BYTES], "big")
+        for start in range(0, WORD_COUNT * _WORD_BYTES, _WORD_BYTES)
     )
-    return combine_bucket_hashes((row.bucket, row.bucket_hash) for row in bucket_hashes.collect())
 
 
-def hash_job_rows(rows: Iterable[Mapping]) -> str:
-    """Hash one job's rows in `(rank, candidate_id, row hash)` order."""
-    hashed = [
-        (row["rank"], row["candidate_id"], hashlib.sha256(encode_row_canonically(row)).hexdigest())
-        for row in rows
-    ]
-    return _hash_lines(row_hash for _, _, row_hash in sorted(hashed))
+def combine_word_sums(count: int, word_sums: Sequence[int]) -> str:
+    """Return the run digest: SHA-256 of the row count and the eight word sums."""
+    if len(word_sums) != WORD_COUNT:
+        raise ValueError(f"The run digest needs {WORD_COUNT} word sums, got {len(word_sums)}")
+    text = ":".join(str(value) for value in (count, *word_sums))
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
-def assign_bucket(job_id: str) -> str:
-    """Return the job's bucket: the first two hex characters of SHA-256 of its ID."""
-    return hashlib.sha256(job_id.encode("utf-8")).hexdigest()[:_BUCKET_HEX_CHARACTERS]
-
-
-def hash_bucket(job_hashes: Iterable[tuple[str, str]]) -> str:
-    """Hash one bucket's `(job_id, job_hash)` pairs, sorted by `job_id`."""
-    return _hash_lines(f"{job_id}:{job_hash}" for job_id, job_hash in sorted(job_hashes))
-
-
-def combine_bucket_hashes(bucket_hashes: Iterable[tuple[str, str]]) -> str:
-    """Combine the non-empty buckets' `(bucket, bucket_hash)` pairs into the run digest."""
-    return _hash_lines(f"{bucket}:{bucket_hash}" for bucket, bucket_hash in sorted(bucket_hashes))
-
-
-def _hash_lines(lines: Iterable[str]) -> str:
-    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+EMPTY_RUN_DIGEST = combine_word_sums(0, (0,) * WORD_COUNT)
 
 
 def _canonical_value(name: str, value):
@@ -170,7 +177,7 @@ def _utc_text(value) -> str:
 
 
 def _reject_nan(functions, name: str):
-    # Arrow hands nulls to pandas as NaN; failing on real NaN keeps that mapping exact.
+    # Fails in the JVM, before any Python runs, with the same message the encoder gives.
     column = functions.col(name)
     return (
         functions.when(functions.isnan(column), functions.raise_error(f"{name} must be finite"))
@@ -179,35 +186,20 @@ def _reject_nan(functions, name: str):
     )
 
 
-def _hash_job_frame(job_frame):
-    import pandas as pd
+def _hash_batches(batches):
+    import pyarrow as pa
 
-    records = job_frame.astype(object).where(job_frame.notna(), None).to_dict("records")
-    rows = [_row_from_record(record) for record in records]
-    job_id = rows[0]["job_id"]
-    return pd.DataFrame(
-        {"bucket": [assign_bucket(job_id)], "job_id": [job_id], "job_hash": [hash_job_rows(rows)]}
-    )
-
-
-def _hash_bucket_frame(bucket_frame):
-    import pandas as pd
-
-    job_hashes = zip(bucket_frame["job_id"], bucket_frame["job_hash"], strict=True)
-    return pd.DataFrame(
-        {"bucket": [bucket_frame["bucket"].iloc[0]], "bucket_hash": [hash_bucket(job_hashes)]}
-    )
+    for batch in batches:
+        # to_pylist gives plain Python int, float, str and None, as the encoder expects.
+        words = [hash_row_words(_row_from_record(record)) for record in batch.to_pylist()]
+        columns = [
+            pa.array([row[index] for row in words], pa.int64()) for index in range(WORD_COUNT)
+        ]
+        yield pa.RecordBatch.from_arrays(columns, names=list(_WORD_COLUMNS))
 
 
 def _row_from_record(record: dict) -> dict:
-    row = {
-        name: _python_scalar(value) for name, value in record.items() if name != _COMPUTED_AT_MICROS
-    }
+    row = {name: value for name, value in record.items() if name != _COMPUTED_AT_MICROS}
     micros = record[_COMPUTED_AT_MICROS]
-    row["computed_at"] = None if micros is None else _EPOCH + timedelta(microseconds=int(micros))
+    row["computed_at"] = None if micros is None else _EPOCH + timedelta(microseconds=micros)
     return row
-
-
-def _python_scalar(value):
-    # pandas may hand back NumPy scalars; .item() gives the Python value of the same type.
-    return value.item() if hasattr(value, "item") else value

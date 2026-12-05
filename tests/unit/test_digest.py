@@ -7,9 +7,10 @@ import pytest
 from common.digest import (
     EMPTY_RUN_DIGEST,
     MatchTypeError,
-    assign_bucket,
+    combine_word_sums,
     compute_run_digest_from_rows,
     encode_row_canonically,
+    hash_row_words,
 )
 
 
@@ -133,30 +134,48 @@ def sha256_hex(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def test_run_digest_follows_the_two_level_bucket_definition():
-    # Written out from the definition, independently of the module's helpers.
-    job_hashes = {}
-    for job_id in sorted({row["job_id"] for row in ROWS}):
-        job_rows = sorted(
-            (row for row in ROWS if row["job_id"] == job_id),
-            key=lambda row: (row["rank"], row["candidate_id"]),
-        )
-        row_hashes = [hashlib.sha256(encode_row_canonically(row)).hexdigest() for row in job_rows]
-        job_hashes[job_id] = sha256_hex("\n".join(row_hashes))
-    buckets = {}
-    for job_id, job_hash in sorted(job_hashes.items()):
-        buckets.setdefault(sha256_hex(job_id)[:2], []).append(f"{job_id}:{job_hash}")
-    bucket_lines = [
-        f"{bucket}:{sha256_hex(chr(10).join(lines))}" for bucket, lines in buckets.items()
-    ]
-    expected = sha256_hex("\n".join(sorted(bucket_lines)))
-    assert compute_run_digest_from_rows(ROWS) == expected
+def expected_digest(rows) -> str:
+    # Written out from ADR 1 D6, independently of the module's helpers.
+    sums = [0] * 8
+    for row in rows:
+        digest = hashlib.sha256(encode_row_canonically(row)).digest()
+        for index in range(8):
+            sums[index] += int.from_bytes(digest[4 * index : 4 * index + 4], "big")
+    return sha256_hex(":".join(str(value) for value in [len(rows), *sums]))
 
 
-def test_empty_run_digest_is_the_sha256_of_no_bytes():
-    assert compute_run_digest_from_rows([]) == EMPTY_RUN_DIGEST == hashlib.sha256(b"").hexdigest()
+def test_run_digest_follows_the_sum_definition():
+    assert compute_run_digest_from_rows(ROWS) == expected_digest(ROWS)
 
 
-def test_bucket_is_the_first_two_hex_characters_of_the_job_id_hash():
-    assert assign_bucket("job_001") == sha256_hex("job_001")[:2]
-    assert len({assign_bucket(f"job_{index}") for index in range(5000)}) == 256
+def test_empty_run_digest_is_the_digest_of_zero_count_and_zero_sums():
+    assert compute_run_digest_from_rows([]) == EMPTY_RUN_DIGEST == sha256_hex("0:0:0:0:0:0:0:0:0")
+
+
+def test_duplicated_row_changes_the_digest():
+    assert compute_run_digest_from_rows([*ROWS, ROWS[0]]) != compute_run_digest_from_rows(ROWS)
+
+
+def test_sums_of_parts_equal_the_sum_of_the_whole():
+    # The partial-result property Spark relies on: any split gives the same total.
+    first, second = ROWS[:4], ROWS[4:]
+    whole_sums = column_sums(ROWS)
+    part_sums = column_sums(first)
+    rest_sums = column_sums(second)
+    assert [part + rest for part, rest in zip(part_sums, rest_sums, strict=True)] == whole_sums
+
+
+def column_sums(rows) -> list[int]:
+    return [sum(column) for column in zip(*(hash_row_words(row) for row in rows), strict=True)]
+
+
+def test_row_words_are_eight_big_endian_32_bit_parts_of_the_row_hash():
+    digest = hashlib.sha256(encode_row_canonically(ROWS[0])).digest()
+    assert hash_row_words(ROWS[0]) == tuple(
+        int.from_bytes(digest[i : i + 4], "big") for i in range(0, 32, 4)
+    )
+
+
+def test_combine_word_sums_requires_eight_sums():
+    with pytest.raises(ValueError, match="8 word sums"):
+        combine_word_sums(1, (0,) * 7)
