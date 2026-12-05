@@ -48,21 +48,23 @@ Staged rows go to `prismalake.matches_staging`: the configured name of the
 serving table (`table_name(config, "prismalake.matches")`) plus `_staging`, in
 the same schema. Publish creates it, if it does not exist, with
 `CREATE TABLE IF NOT EXISTS <staging> (LIKE <serving table> INCLUDING
-DEFAULTS)`, then runs `ALTER TABLE <staging> ADD COLUMN IF NOT EXISTS
-attempt_id text`, which upgrades a staging table created before this column.
-The publisher created the table, so it owns it and may alter it. The app never
-reads it.
+DEFAULTS)`. If `information_schema.columns` shows no `attempt_id` column (a
+staging table created before this column), it runs `ALTER TABLE <staging> ADD
+COLUMN IF NOT EXISTS attempt_id text`. The publisher created the table, so it
+owns it and may alter it. The ALTER runs only when needed because it locks
+staging exclusively, which would make each new attempt wait for every running
+staging write and swap. The app never reads it.
 
 Each attempt of run r draws a new `attempt_id` (`uuid.uuid4().hex`) and stages
 its rows with that `attempt_id` in every row. Nothing is deleted before
 staging. Inside the swap transaction, under the lock (D2), the attempt:
 
 - on PUBLISH, moves only its own rows (`WHERE run_id = r AND attempt_id = a`)
-  into `prismalake.matches`, writes the ledger row, then deletes **every**
-  staged row of r. Once r is in the ledger no attempt can publish it again, so
-  rows left by other or crashed attempts are garbage.
-- otherwise (ALREADY_PUBLISHED, CONFLICTING_DIGEST), deletes only its own
-  attempt's rows.
+  into `prismalake.matches` and writes the ledger row;
+- whatever the decision (PUBLISH, ALREADY_PUBLISHED, CONFLICTING_DIGEST),
+  then deletes **every** staged row of r. Once r is in the ledger no attempt
+  can publish it again, so rows left by other, stuck or crashed attempts are
+  garbage.
 
 If staging or the swap raises, for example a `StagedRowCountError` that rolls
 back the swap, publish deletes its own attempt's rows on a new connection and
@@ -77,8 +79,9 @@ re-raises the original error.
   contracts (`contracts/postgres.sql`).
 
 **Cost:** an attempt that crashes before its cleanup leaves its rows in
-staging. They stay until a later attempt of the same run publishes. A run that
-never publishes keeps them; they are invisible to the app.
+staging. The next swap of the same run that reaches the lock deletes them,
+whatever its decision. Only a run that is never published keeps them; they
+are invisible to the app.
 
 **Rejected:**
 - One table per run (`matches_staging_<run_id>`). It needs a dynamic

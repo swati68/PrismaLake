@@ -1,3 +1,4 @@
+import threading
 import uuid
 
 import psycopg
@@ -298,6 +299,76 @@ def test_overlapping_attempts_publish_only_their_own_rows(spark, config, new_run
     assert result_b == (PublicationDecision.CONFLICTING_DIGEST, 0)
     assert fetch_served_rows(config, run_id) == as_served(rows_a)
     assert count_staged_rows(config, run_id) == 0
+
+
+@pytest.mark.parametrize(
+    ("changed_score", "decision"),
+    [
+        (None, PublicationDecision.ALREADY_PUBLISHED),
+        (0.123, PublicationDecision.CONFLICTING_DIGEST),
+    ],
+    ids=["same rows", "other rows"],
+)
+def test_attempt_staged_after_publication_removes_every_staged_row_of_the_run(
+    spark, config, published_run, changed_score, decision
+):
+    run_id, lsh_rows, _ = published_run
+    rows_b = [
+        row if changed_score is None else {**row, "skill_score": changed_score} for row in lsh_rows
+    ]
+    attempt_b = new_attempt_id()
+    insert_staged_rows(config, lsh_rows[:3], new_attempt_id())  # a stuck attempt's rows
+    stage_rows(as_frame(spark, rows_b), config, attempt_b)
+    result = publish_staged_rows(
+        config,
+        run_id,
+        attempt_id=attempt_b,
+        input_snapshot_id=None,
+        row_count=len(rows_b),
+        digest=compute_run_digest_from_rows(rows_b),
+    )
+    assert result == (decision, 0)
+    assert fetch_served_rows(config, run_id) == as_served(lsh_rows)
+    assert count_staged_rows(config, run_id) == 0
+
+
+def test_failed_cleanup_keeps_the_original_error_and_notes_the_cleanup_failure(
+    spark, config, new_run_id, build_matches, write_lake_matches, monkeypatch
+):
+    run_id = new_run_id()
+    rows = build_matches(run_id, matchers=("lsh",))
+    write_lake_matches(rows)
+
+    def stage_partially(matches, stage_config, attempt_id):
+        stage_rows(matches, stage_config, attempt_id)
+        delete_part_of_attempt(stage_config, attempt_id)
+
+    def fail_to_discard(discard_config, attempt_id):
+        raise psycopg.OperationalError("connection lost")
+
+    monkeypatch.setattr(publish_module, "stage_rows", stage_partially)
+    monkeypatch.setattr(publish_module, "discard_staged_attempt", fail_to_discard)
+    with pytest.raises(StagedRowCountError) as raised:
+        publish_run(spark, config, run_id)
+    [note] = raised.value.__notes__
+    assert "also failed" in note
+    assert "connection lost" in note
+
+
+def test_prepare_staging_does_not_lock_staging_when_attempt_id_exists(config):
+    prepare_staging(config)
+    finished = threading.Event()
+    with connect(config, "serving") as connection, connection.transaction():
+        # Another attempt's JDBC append holds this lock; an ALTER would wait for it.
+        connection.execute(
+            sql.SQL("LOCK TABLE {} IN ROW EXCLUSIVE MODE").format(staging_table(config))
+        )
+        worker = threading.Thread(target=lambda: (prepare_staging(config), finished.set()))
+        worker.start()
+        worker.join(timeout=10)
+        is_finished_under_lock = finished.is_set()
+    worker.join()
+    assert is_finished_under_lock
 
 
 def test_prepare_staging_adds_attempt_id_to_an_old_layout_table(config):

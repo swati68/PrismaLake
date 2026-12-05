@@ -53,22 +53,25 @@ def read_published_digest(config: dict, run_id: str) -> str | None:
 def prepare_staging(config: dict) -> None:
     """Create the staging table if needed, with the attempt column.
 
-    The ALTER upgrades a staging table created before attempt_id; the publisher owns it.
+    A staging table created before attempt_id is altered once; the publisher owns it.
+    The ALTER runs only when the column is missing, because it locks staging exclusively.
     Nothing is deleted here: outside the lock that could remove another attempt's rows.
     """
     matches = _identifier(table_name(config, "prismalake.matches"))
-    staging = _identifier(staging_table_name(config))
+    staging_name = staging_table_name(config)
+    staging = _identifier(staging_name)
     with connect(config, "serving") as connection:
         connection.execute(
             sql.SQL("CREATE TABLE IF NOT EXISTS {} (LIKE {} INCLUDING DEFAULTS)").format(
                 staging, matches
             )
         )
-        connection.execute(
-            sql.SQL("ALTER TABLE {} ADD COLUMN IF NOT EXISTS {} text").format(
-                staging, sql.Identifier(ATTEMPT_COLUMN)
+        if not _has_attempt_column(connection, staging_name):
+            connection.execute(
+                sql.SQL("ALTER TABLE {} ADD COLUMN IF NOT EXISTS {} text").format(
+                    staging, sql.Identifier(ATTEMPT_COLUMN)
+                )
             )
-        )
 
 
 def stage_rows(matches, config: dict, attempt_id: str) -> None:
@@ -93,9 +96,9 @@ def publish_staged_rows(
 ) -> tuple[PublicationDecision, int]:
     """Swap this attempt's staged rows into serving in one transaction.
 
-    Returns the decision taken under the lock and the number of rows inserted. On
-    publication every staged row of the run goes: no later attempt can publish it.
-    Otherwise only this attempt's staged rows go; nothing else changes.
+    Returns the decision taken under the lock and the number of rows inserted.
+    Whatever the decision, the run is then in the ledger, so no attempt can publish
+    it again: every staged row of the run goes, including stuck attempts' rows.
     """
     matches = _identifier(table_name(config, "prismalake.matches"))
     with connect(config, "serving") as connection, connection.transaction():
@@ -109,9 +112,7 @@ def publish_staged_rows(
             if inserted != row_count:
                 raise StagedRowCountError(run_id, inserted, row_count)
             _insert_ledger_row(connection, config, run_id, input_snapshot_id, row_count, digest)
-            _delete_staged_rows(connection, config, "run_id", run_id)
-        else:
-            _delete_staged_rows(connection, config, ATTEMPT_COLUMN, attempt_id)
+        _delete_staged_rows(connection, config, "run_id", run_id)
     return decision, inserted
 
 
@@ -119,6 +120,18 @@ def discard_staged_attempt(config: dict, attempt_id: str) -> None:
     """Delete one attempt's staged rows, for example after its swap rolled back."""
     with connect(config, "serving") as connection:
         _delete_staged_rows(connection, config, ATTEMPT_COLUMN, attempt_id)
+
+
+def _has_attempt_column(connection, staging_name: str) -> bool:
+    # Unqualified names resolve through search_path, as current_schema() does here.
+    *schema_name, table = staging_name.split(".")
+    row = connection.execute(
+        "SELECT 1 FROM information_schema.columns "
+        "WHERE table_schema = coalesce(%s, current_schema()) "
+        "AND table_name = %s AND column_name = %s",
+        (schema_name[0] if schema_name else None, table, ATTEMPT_COLUMN),
+    ).fetchone()
+    return row is not None
 
 
 def _fetch_published_digest(connection, config: dict, run_id: str) -> str | None:

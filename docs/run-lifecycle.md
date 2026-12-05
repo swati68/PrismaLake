@@ -333,7 +333,7 @@ every match column, the `(job_id, run_id, rank)` index and `latest_matches`.
    row of r and commit. `latest_matches` switches to r atomically at commit;
    readers see either the previous run or all of r, never a partial run. If
    the re-check under the lock finds r already published, the transaction
-   inserts nothing, deletes this attempt's staged rows and commits, and the flow goes to
+   inserts nothing, deletes r's staged rows and commits, and the flow goes to
    step 7: a same digest is the no-op path (`SUCCEEDED`), a different digest
    is rejected (`FAILED`). If the inserted row count differs from the audited
    `row_count`, the transaction rolls back and the attempt fails; the attempt

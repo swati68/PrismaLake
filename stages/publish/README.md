@@ -51,9 +51,9 @@ already published with a different digest.
    IN SHARE ROW EXCLUSIVE MODE`, check the ledger again, insert the staged
    rows of this run and attempt only, check that the inserted count equals the
    audited count, insert the ledger row with `clock_timestamp()`, delete every
-   staged row of the run, commit. If the ledger already holds the run, delete
-   only this attempt's staged rows. If staging or the swap fails, delete this
-   attempt's staged rows and re-raise (ADR 1 D1).
+   staged row of the run, commit. If the ledger already holds the run, insert
+   nothing but still delete every staged row of the run. If staging or the
+   swap fails, delete this attempt's staged rows and re-raise (ADR 1 D1).
 7. Append one `publish` manifest event (`input_snapshot_id = S`, `rows_in`,
    `rows_out`; `rows_out = 0` on the no-op path).
 
