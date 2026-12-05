@@ -29,8 +29,8 @@ def test_iceberg_create_write_read_merge_and_snapshot(spark, config):
         spark.sql(
             f"CREATE TABLE {name} (id BIGINT NOT NULL, value STRING) USING iceberg TBLPROPERTIES ('format-version'='2')"
         )
-        spark.sql(f"INSERT INTO {name} VALUES (1, 'before')")
-        before = spark.sql(f"SELECT snapshot_id FROM {name}.snapshots").first()[0]
+        spark.sql(f"INSERT INTO {name} VALUES (1, 'before')")  # noqa: S608 - generated table name
+        before = spark.sql(f"SELECT snapshot_id FROM {name}.snapshots").first()[0]  # noqa: S608 - generated table name
         spark.sql(
             f"MERGE INTO {name} t USING (SELECT 1L AS id, 'after' AS value) s ON t.id=s.id WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *"
         )

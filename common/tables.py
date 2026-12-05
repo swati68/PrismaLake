@@ -54,6 +54,6 @@ def replace_fixture_table(dataframe, config: dict, logical: str) -> None:
 
 def current_snapshot_id(spark, config: dict, logical: str) -> int | None:
     rows = spark.sql(
-        f"SELECT snapshot_id FROM {table_name(config, logical)}.refs " "WHERE name = 'main'"
+        f"SELECT snapshot_id FROM {table_name(config, logical)}.refs " "WHERE name = 'main'"  # noqa: S608 - table name from config, checked by identifier()
     ).collect()
     return rows[0][0] if rows else None
