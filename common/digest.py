@@ -91,8 +91,9 @@ def aggregate_row_words(frame):
     """Return one row: `row_count` and the exact sums `word_sum_0` ... `word_sum_7`.
 
     Executors hash rows and add up partial sums; only those partial results move,
-    to one partition, for the final sum. Sums are `DECIMAL(38,0)`, which holds
-    2**32 times more rows than any run has, and an empty frame gives zeros.
+    to one partition, for the final sum. Sums are exact `DECIMAL(38,0)`: each
+    word is below 2**32, so they stay exact up to about 10**38 / 2**32, or
+    2.3 * 10**28 rows. An empty frame gives zeros.
     """
     from pyspark.sql import functions as sf
 
