@@ -156,7 +156,7 @@ collected to the driver. Every rule must count zero:
 PostgreSQL constraints check the same rules again at insert time, as a second
 guard.
 
-### D6. Publication digest: canonical rows, per-job hashes on executors
+### D6. Publication digest: canonical rows, per-job and per-bucket hashes on executors
 
 `content_sha256` is computed by `common/digest.py`, closing
 [#11](https://github.com/swati68/PrismaLake/issues/11).
