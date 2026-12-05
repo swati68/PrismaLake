@@ -10,7 +10,7 @@ PostgreSQL results.
   `prismalake.latest_matches` view for the latest successful run; append stage
   timing and row counts to `lake.run_manifest`.
 - Section 5 is authoritative: retain every match field, including matcher and
-  uncertainty bounds. Serving DDL and the required latest view now exist.
+  score ranges. Serving DDL and the required latest view now exist.
 - Follow the Write–Audit–Publish sequence in
   [docs/run-lifecycle.md](../../docs/run-lifecycle.md). Decided by Member 3:
   "published" means visible through `latest_matches`, distinct from succeeded;

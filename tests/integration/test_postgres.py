@@ -94,7 +94,7 @@ def test_seed_rerun_and_latest_successful_view(config, loaded_fixtures):
         )
 
 
-def test_database_rejects_invalid_match_bounds(config, loaded_fixtures):
+def test_database_rejects_invalid_score_range(config, loaded_fixtures):
     with pytest.raises(psycopg.errors.CheckViolation):
         with connect(config, "bootstrap") as connection:
             connection.execute(

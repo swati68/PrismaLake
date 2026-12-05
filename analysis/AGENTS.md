@@ -9,11 +9,11 @@ contributes report sections; Member 1 retains ownership of the benchmark harness
   aggregate exports, Spark analysis jobs, and NYU JupyterHub notebooks. Analysis
   must run on fixtures; record its stage timing/counts per the PLAN. Its exact
   entry-point filename is not specified yet.
-- Analyze lossiness by `unmapped_text_ratio`, overlapping score ranges, each
+- Analyze information loss by `unmapped_text_ratio`, overlapping score ranges, each
   group's share of top-50 slots versus the candidate pool, and visibility gains
   or losses between semantic and keyword matchers. Trace one anonymized
   individual for every key finding.
-- Agree on proxy groups by Day 2: experience band, category, profile length,
+- Agree on proxies and their groups by Day 2: experience, category, profile length,
   English level if available. Djinni has no demographic data. Disclose
   single-country/IT-only limits; do not present proxies as demographic labels.
 - Chart actual benchmark evidence: Member 1 owns B1/B2/B3 and the harness;

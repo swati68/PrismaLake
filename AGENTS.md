@@ -24,8 +24,9 @@ Preserve both originals. Do not redesign or simplify the approved architecture.
 Read [README.md](README.md) for executable onboarding commands,
 [contracts/ASSUMPTIONS.md](contracts/ASSUMPTIONS.md) for decision ownership/status,
 [docs/run-lifecycle.md](docs/run-lifecycle.md) for the ordered run, retry and
-publication sequence, and the relevant module instructions. These summaries do
-not replace the PLAN.
+publication sequence, [docs/glossary.md](docs/glossary.md) for the one word used
+per concept, and the relevant module instructions. These summaries do not
+replace the PLAN.
 
 ## Implemented and pending
 
@@ -50,9 +51,9 @@ or performance evidence. Do not add business logic during an onboarding-only tas
 
 Ingestion uses Spark JDBC, an `updated_at` watermark and Iceberg `MERGE INTO`.
 Features preserve raw context, extract skills/confidence and embed text across
-executors. MLlib LSH reduces candidate pairs; keyword and exact strategies supply
+executors. MLlib LSH reduces candidate pairs; keyword and exact matchers supply
 baselines behind one interface. Matches include component scores, final score,
-uncertainty bounds and ranks. Publication stages data and swaps to final in one
+score ranges and ranks. Publication stages data and swaps to final in one
 transaction. Applications query the latest successful run with plain SQL.
 
 Stages communicate only through agreed tables. Never import another stage's
@@ -234,9 +235,9 @@ lake. The proposal's 10¹¹-pair example is motivation, not an executed benchmar
 
 B1 measures pgvector exact top-50 time/memory at 1K/10K/100K/full candidates; B2
 per-stage data scaling; B3 10x with 2/4/8 executors; B4 LSH recall@50 versus exact
-and runtime; B5 latest-view serving latency. Humanist work covers lossiness,
+and runtime; B5 latest-view serving latency. Humanist work covers information loss,
 score-range overlap, group visibility and semantic/keyword differences, with an
-anonymized portrait per key finding. Agree proxy bands/definitions; they are not
+anonymized portrait per key finding. Agree proxy groups/definitions; they are not
 demographics. Acknowledge the dataset's single-country, IT-only limits.
 
 ## Schedule
