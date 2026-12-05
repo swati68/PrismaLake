@@ -3,6 +3,7 @@
 import uuid
 
 import pytest
+from psycopg import sql
 
 from common.config import ROOT, load_config, table_name
 from common.contracts import spark_rows, spark_schema
@@ -11,6 +12,7 @@ from common.spark import create_spark
 from common.tables import append_rows, initialize_lake
 from scripts.load_fixtures import seed_lake, seed_postgres
 from scripts.validate_fixtures import validate_fixtures
+from stages.publish.serving import STAGING_TABLE
 
 
 @pytest.fixture(scope="session")
@@ -55,11 +57,16 @@ def new_run_id(config, spark):
 def remove_test_runs(spark, config, run_ids: list[str]) -> None:
     # Bootstrap is local test tooling; the ledger is append-only for the serving writer.
     with connect(config, "bootstrap") as connection:
-        for table in ("prismalake.matches", "prismalake.published_runs"):
-            connection.execute(f"DELETE FROM {table} WHERE run_id = ANY(%s)", (run_ids,))
-        if connection.execute("SELECT to_regclass('prismalake.matches_staging')").fetchone()[0]:
+        tables = [table_name(config, "prismalake.matches")]
+        tables.append(table_name(config, "prismalake.published_runs"))
+        if connection.execute("SELECT to_regclass(%s)", (STAGING_TABLE,)).fetchone()[0]:
+            tables.append(STAGING_TABLE)
+        for table in tables:
             connection.execute(
-                "DELETE FROM prismalake.matches_staging WHERE run_id = ANY(%s)", (run_ids,)
+                sql.SQL("DELETE FROM {} WHERE run_id = ANY(%s)").format(
+                    sql.Identifier(*table.split("."))
+                ),
+                (run_ids,),
             )
     matches = table_name(config, "lake.matches")
     for run_id in run_ids:

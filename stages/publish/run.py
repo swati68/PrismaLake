@@ -10,7 +10,7 @@ import json
 from dataclasses import dataclass
 
 from common.config import load_config
-from common.digest import compute_payload_digest
+from common.digest import compute_run_digest
 from common.run_logging import log_run
 from common.spark import create_spark
 from common.tables import current_snapshot_id, read_table
@@ -55,7 +55,7 @@ def publish_run(spark, config: dict, run_id: str) -> PublicationOutcome:
         metrics.rows_in = report.row_count
         if report.failed_rules:
             raise AuditFailedError(run_id, report)
-        digest = compute_payload_digest(matches)
+        digest = compute_run_digest(matches)
         decision = decide_publication(read_published_digest(config, run_id), digest)
         if decision is PublicationDecision.PUBLISH:
             prepare_staging(config, run_id)

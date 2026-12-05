@@ -12,11 +12,17 @@ swap commits. The rules come from
 spark-submit stages/publish/run.py --config conf/<env>.yaml --run-id <id>
 ```
 
-Locally, inside the `spark` container (where `PYTHONPATH=/workspace`):
+Locally, inside the `spark` container (where `PYTHONPATH=/workspace`).
+Until Member 1's PR #29 merges, `spark-submit` needs the jars passed with
+`--jars`: `common/spark.py` sets `spark.jars` only after `spark-submit` has
+started the driver JVM, so without them Iceberg fails with "catalog plugin
+class not found". PR #29 adds driver-classpath loading. This is the command
+used to check the stage:
 
 ```sh
-docker compose exec -T spark spark-submit stages/publish/run.py \
-  --config conf/local.yaml --run-id <id>
+docker compose exec -T spark spark-submit \
+  --jars /opt/prismalake/jars/iceberg-spark-runtime-3.5_2.12-1.8.1.jar,/opt/prismalake/jars/postgresql-42.7.5.jar \
+  stages/publish/run.py --config conf/local.yaml --run-id <id>
 ```
 
 On success it prints one JSON line: `decision` (`publish` or
@@ -33,7 +39,7 @@ already published with a different digest.
    scores in 0–1, rank in 1–50, `score_low ≤ final_score ≤ score_high`, unique
    `(job_id, candidate_id)` and `(job_id, rank)`, and no soft-deleted or
    unknown candidate or job in the current raw tables.
-3. Compute the digest with `common.digest.compute_payload_digest`.
+3. Compute the digest with `common.digest.compute_run_digest`.
 4. Check the ledger `prismalake.published_runs`: absent continues, the same
    digest is a no-op, a different digest is rejected.
 5. Delete the run's leftover rows from `prismalake.matches_staging` (created
