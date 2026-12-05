@@ -31,10 +31,17 @@ def test_deterministic_fixture_contents_and_cross_table_relations():
     assert any(row["experience_score"] is None for row in data["lake.matches"])
 
 
-@pytest.mark.parametrize("mutation", [
-    {"matcher": "invented"}, {"rank": 51}, {"score_low": 0.99}, {"final_score": float("nan")},
-    {"computed_at": "2026-11-18T00:00:00-05:00"}, {"unexpected": "field"},
-])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"matcher": "invented"},
+        {"rank": 51},
+        {"score_low": 0.99},
+        {"final_score": float("nan")},
+        {"computed_at": "2026-11-18T00:00:00-05:00"},
+        {"unexpected": "field"},
+    ],
+)
 def test_invalid_match_rows_are_rejected(mutation):
     from scripts.generate_fixtures import fixture_data
 
@@ -58,7 +65,40 @@ def test_embedding_dimension_norm_and_duplicate_keys():
 def test_serving_preserves_uncertainty_and_only_accepts_lsh():
     from scripts.generate_fixtures import fixture_data
 
-    assert set(schema("lake.matches")["properties"]) == set(schema("prismalake.matches")["properties"])
+    assert set(schema("lake.matches")["properties"]) == set(
+        schema("prismalake.matches")["properties"]
+    )
     row = fixture_data()["prismalake.matches"][0]
     with pytest.raises(ValidationError):
         validate_row("prismalake.matches", {**row, "matcher": "keyword"})
+
+
+@pytest.mark.parametrize(
+    ("change", "is_valid"),
+    [
+        ({"matcher": "lsh"}, True),
+        ({"stage": "ingest", "matcher": None}, True),
+        ({"matcher": None}, False),
+        ({"matcher": "invented"}, False),
+        ({"stage": "ingest", "matcher": "lsh"}, False),
+    ],
+)
+def test_manifest_matcher_is_required_exactly_for_match_events(change, is_valid):
+    from scripts.generate_fixtures import fixture_data
+
+    row = {**fixture_data()["lake.run_manifest"][0], "stage": "match", **change}
+    if is_valid:
+        validate_row("lake.run_manifest", row)
+        return
+    with pytest.raises(ValidationError):
+        validate_row("lake.run_manifest", row)
+
+
+def test_lake_matches_ddl_partitions_by_matcher_slice():
+    assert "PARTITIONED BY (run_id, matcher)" in render()["iceberg.sql"]
+
+
+def test_manifest_matcher_enum_tracks_lake_matches_enum():
+    manifest = schema("lake.run_manifest")["properties"]["matcher"]["enum"]
+    matches = schema("lake.matches")["properties"]["matcher"]["enum"]
+    assert manifest == [*matches, None]

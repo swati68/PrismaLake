@@ -23,7 +23,9 @@ The Word proposal is a DOCX ZIP with its text in `word/document.xml`.
 Preserve both originals. Do not redesign or simplify the approved architecture.
 Read [README.md](README.md) for executable onboarding commands,
 [contracts/ASSUMPTIONS.md](contracts/ASSUMPTIONS.md) for decision ownership/status,
-and the relevant module instructions. These summaries do not replace the PLAN.
+[docs/run-lifecycle.md](docs/run-lifecycle.md) for the ordered run, retry and
+publication sequence, and the relevant module instructions. These summaries do
+not replace the PLAN.
 
 ## Implemented and pending
 
@@ -93,9 +95,9 @@ Compose injects private `.env` values; Python does not source that file directly
 
 ## Ownership and onboarding
 
-Team: Ashley Goluoglu, Sanjana Chaudhary and **Swati Singh (Member 1)**. Names for
-Members 2/3 have not been assigned here; identify their role from the user's
-statement, not the order of names.
+Team: **Swati Singh (Member 1)**, **Sanjana Chaudhary (Member 2)** and **Ashley
+Goluoglu (Member 3)**, who also planned and architected the project. Confirm
+a user's role from their own statement before acting on it.
 
 | Role | Owned directories and responsibilities | Module instructions |
 | --- | --- | --- |
@@ -138,9 +140,13 @@ ASSUMPTIONS.md is the decision-status reference:
   snapshot access, lineage, immutable completed runs and manifest conventions.
 - **Member 2:** extraction, matcher parameters, score formula/weights, missingness
   and uncertainty methods within PLAN requirements.
-- **Member 3:** publication/recovery and analysis implementation. The current
-  `published_runs` support ledger, digest and latest/empty-run policies are shared
-  development defaults provisional under Member 3 review, despite existing tests.
+- **Member 3:** publication/recovery and analysis implementation. Decided: the
+  `published_runs` ledger and its five fields (no status), published = visible
+  through `latest_matches`, immutable retained runs (recompute = new `run_id`),
+  same-digest retry no-op, conflicting digest rejected, latest by
+  `(published_at, run_id)`. Open: staging table, lock, scalable digest,
+  deletion recheck, empty-run policy, refresh interval, recompute scope and the
+  other open items in [run lifecycle](docs/run-lifecycle.md).
 - **Remote verification:** actual Dataproc compatibility, operational settings,
   model distribution and Supabase access/capacity.
 
@@ -149,12 +155,60 @@ Before freeze, affected owners confirm unspecified shared interfaces; after
 freeze, changes require agreement from everyone affected plus synchronized SQL,
 fixtures, tests and consumers. Do not discard required fields to resolve a choice.
 
+## Coding guidelines
+
+Python code in every owned directory follows these rules.
+
+- Small, focused functions; Single Responsibility Principle for every
+  function, module and class. Stage business logic stays in pure `core.py`
+  functions; I/O goes through `common/`.
+- DRY: extract duplicated logic into shared functions. Reusable
+  infrastructure belongs in `common/`, never copied between stages and never
+  imported across stages.
+- Simplicity over cleverness: readable, straightforward code that teammates
+  can debug and hand off.
+- Minimize global state: scope variables tightly; pass config and Spark
+  sessions explicitly instead of module-level singletons.
+- Handle errors deliberately: guard clauses and input validation at
+  boundaries, specific exception types, chain with `raise ... from err`;
+  never swallow exceptions or fail silently.
+- Automated tests for every behavior (unit tests on fixtures, integration
+  where infrastructure is involved); TDD is encouraged.
+- Security: treat external input as untrusted, validate and parameterize SQL,
+  never hard-code credentials, keep pinned dependencies current.
+
+Naming follows PEP 8: `snake_case` functions and variables, `PascalCase`
+classes, `UPPER_SNAKE_CASE` constants. Use nouns for data and classes
+(`invoice_total`, `Customer`) and verbs for functions (`fetch_invoice()`,
+`validate_email()`). Prefix booleans with `is_`, `has_`, `can_` or `should_`
+(`is_authenticated`, `has_permission`) and avoid double negatives. Prefer full
+words over abbreviations unless universally understood (`url`, `id`, `sql`,
+`jdbc`). Use one term per concept across the codebase: `common.tables` uses
+`read_table`/`append_rows`, so do not add a `fetch_table` or `load_table`
+synonym for the same operation.
+
+Ruff is the linter and formatter, configured in `pyproject.toml` and run by
+CI. The container mounts the repository read-only, so run the checks there
+exactly as CI does: `docker compose exec -T spark pl-python -m ruff check
+--no-cache .` and `docker compose exec -T spark pl-python -m ruff format
+--check --no-cache .`. Apply formatting and fixes on the host with the version
+pinned in `requirements.lock` (`ruff==0.8.6`), for example `pipx run
+ruff==0.8.6 format .`; other versions may format differently and fail CI. Fix
+findings rather than adding ignores; a necessary `# noqa: <code>` carries a
+reason.
+
 ## Development, security and integration
 
-Use feature branches and PRs with at least one reviewer; agent-created branches
+Use feature branches and PRs; reviews are optional, passing CI is required. Agent-created branches
 use `codex/` unless instructed otherwise. Follow README's branch/PR workflow and
 report blockers as GitHub Issues when authorized. Commit/push only when authorized
 by the current task. Do not overwrite teammate work or force-push shared branches.
+
+`main` has no branch protection, so the merge rule is a team convention: never
+push to `main` directly; every change reaches it through a pull request that
+merges only after the CI `foundation` check passes (`gh pr checks <number>
+--watch`, then `gh pr merge <number> --merge`). Never merge a failing PR; fix it
+on the branch.
 
 Use the pinned container environment and fixture tests. CI runs unit/contracts,
 infrastructure and available module tests; it explicitly reports missing stages.

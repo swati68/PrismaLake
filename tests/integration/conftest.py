@@ -3,7 +3,7 @@ import pytest
 from common.config import ROOT, load_config
 from common.spark import create_spark
 from common.tables import initialize_lake
-from scripts.load_fixtures import seed_postgres, seed_lake
+from scripts.load_fixtures import seed_lake, seed_postgres
 from scripts.validate_fixtures import validate_fixtures
 
 

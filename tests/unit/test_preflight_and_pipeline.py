@@ -31,5 +31,10 @@ def test_preflight_uses_only_inspection_commands(monkeypatch, capsys):
     report = json.loads(capsys.readouterr().out)
     assert report["read_only"] is True
     assert report["postgres"]["status"] == "UNVERIFIED"
-    assert all(not any(word in {"-mkdir", "-put", "-rm", "-chmod"} for word in command) for command in commands)
-    assert all(command[3] in {"-r", "-w"} for command in commands if command[1:3] == ["dfs", "-test"])
+    assert all(
+        not any(word in {"-mkdir", "-put", "-rm", "-chmod"} for word in command)
+        for command in commands
+    )
+    assert all(
+        command[3] in {"-r", "-w"} for command in commands if command[1:3] == ["dfs", "-test"]
+    )

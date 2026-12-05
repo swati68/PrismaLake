@@ -17,8 +17,17 @@ def main():
     parser.add_argument("--require-complete", action="store_true")
     args = parser.parse_args()
     missing = missing_stages()
-    print(json.dumps({"ready": not missing, "missing_stages": missing,
-                      "pipeline_test": "AVAILABLE" if not missing else "NOT RUN: real stage implementations missing"}))
+    print(
+        json.dumps(
+            {
+                "ready": not missing,
+                "missing_stages": missing,
+                "pipeline_test": "AVAILABLE"
+                if not missing
+                else "NOT RUN: real stage implementations missing",
+            }
+        )
+    )
     if args.require_complete and missing:
         raise SystemExit(1)
 

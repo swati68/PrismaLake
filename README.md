@@ -137,11 +137,11 @@ an owned branch. Onboarding does not authorize starting business-stage logic.
 | Role | Owned paths / responsibilities | Read next |
 | --- | --- | --- |
 | Member 1 — Swati Singh | `common/`, `stages/ingest/`, `orchestration/`, `scripts/`, `infrastructure/`; platform/ingestion, scale tooling, benchmark harness, B1/B2/B3 and shared B5 | [Ingest](stages/ingest/AGENTS.md), [Airflow](orchestration/airflow/AGENTS.md) |
-| Member 2 | `stages/features/`, `stages/match/`; extraction, embeddings, strategies/scoring, B4 | [Features](stages/features/AGENTS.md), [Match](stages/match/AGENTS.md) |
-| Member 3 | `stages/publish/`, `analysis/`, report figures/structure; publication, humanist work, B5 with Member 1 | [Publish](stages/publish/AGENTS.md), [Analysis](analysis/AGENTS.md) |
+| Member 2 — Sanjana Chaudhary | `stages/features/`, `stages/match/`; extraction, embeddings, strategies/scoring, B4 | [Features](stages/features/AGENTS.md), [Match](stages/match/AGENTS.md) |
+| Member 3 — Ashley Goluoglu | `stages/publish/`, `analysis/`, report figures/structure; publication, humanist work, B5 with Member 1 | [Publish](stages/publish/AGENTS.md), [Analysis](analysis/AGENTS.md) |
 
-Ashley Goluoglu and Sanjana Chaudhary are the other teammates; their Member 2/3
-mapping is not assigned here. Each person declares their role to their agent.
+Ashley Goluoglu (Member 3) also planned and architected the project. Each person
+declares their role to their agent.
 Member 2 can start features from seeded raw tables or matching from seeded feature
 tables. Member 3 can start publishing/analysis from seeded matches. Neither needs
 another member's implementation. Use `common/` helpers, not cross-stage imports.
@@ -176,7 +176,8 @@ git switch -c codex/member-3-serving
 Before your first commit, verify your own Git author with `git var GIT_AUTHOR_IDENT`;
 if unset, configure your own verified name/email or GitHub noreply address locally.
 Do not copy another teammate's identity. For authorized work, run relevant tests,
-review staged changes for secrets, and open a PR with a reviewer. Member 2 example:
+review staged changes for secrets, and open a PR; reviews are optional, but it
+merges only after CI passes. Member 2 example:
 
 ```sh
 git diff --check
@@ -196,8 +197,9 @@ real Docker services, Airflow checks, infrastructure tests and available module
 tests. It explicitly reports missing stages. Once all four real entry points
 exist, it runs them on an isolated clean lake seeded only with source inputs and
 validates the outputs. Required failures fail CI. Check the current result in
-[Actions](https://github.com/swati68/PrismaLake/actions); branch protection should
-require this workflow and a reviewer (repository settings are not changed here).
+[Actions](https://github.com/swati68/PrismaLake/actions). `main` has no branch
+protection, so merge only through a pull request whose `foundation` check has
+passed (`gh pr checks <number> --watch`); never push to `main` directly.
 
 ## Configuration, stop and restart
 

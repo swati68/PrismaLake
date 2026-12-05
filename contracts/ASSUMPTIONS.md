@@ -7,8 +7,24 @@ implemented schema, helper, fixture or passing test substitutes for an affected
 teammate's agreement on an unspecified shared interface.
 
 The foundation provides a usable development baseline. Member 1's finalized
-defaults are distinguished below from shared interfaces and member-owned choices;
-this is not a team-wide contract freeze.
+defaults are distinguished below from shared interfaces and member-owned choices.
+
+## Contract freeze
+
+The table contracts are **frozen as of 2026-11-24**, when the Member 3
+integration branch (matcher-aware manifest, `(run_id, matcher)` partitioning of
+`lake.matches`, publication decisions) merged to `main`. Frozen means the
+machine-readable schemas in `contracts/schemas/` and the SQL generated from them:
+tables, fields, types, nullability, keys, partitions and write modes. From now on
+a change needs agreement from every affected owner and lands with its generated
+SQL, fixtures, tests and consumers in one change, as the PLAN requires.
+
+The freeze does not settle owner-reserved algorithms (extraction, scoring,
+uncertainty, publication internals) or behavior rules that the foundation audit
+lists as under review, such as ranking ties; see
+[the critical issues report](../docs/audits/2026-11-24-critical-issues.md).
+Those are decided by their owners and only become a contract change if they
+alter a schema.
 
 ## Decision authority
 
@@ -18,7 +34,7 @@ this is not a team-wide contract freeze.
 | Member 1 implementation defaults | Finalized below for source/raw/state handling and the current local foundation; no Member 2/3 implementation sign-off needed |
 | Shared interfaces not specified by the PLAN | Current development defaults; everyone whose producer, consumer or tests are affected must agree before freeze |
 | Member 2 implementation choices | Reserved to Member 2; any choice already illustrated or enforced by shared artifacts remains provisional where unspecified by the PLAN |
-| Member 3 implementation choices | Reserved to Member 3; current serving support structures and associated policies remain provisional where unspecified by the PLAN |
+| Member 3 implementation choices | Reserved to Member 3; the publication ledger design is decided below, other serving and analysis choices remain open where unspecified by the PLAN |
 | Dataproc-dependent choices | Unverified remotely; Member 1 coordinates platform verification, Member 2 verifies feature/model execution, and Member 3 verifies serving/analysis dependencies |
 
 Ownership does not permit unilateral breaking changes to a frozen interface.
@@ -145,6 +161,7 @@ freeze. Preserve the baseline until a coordinated change is agreed.
 | --- | --- |
 | Feature key `(run_id, id)`; `id` references the corresponding raw source ID | Members 1 and 2; Member 3 where analysis consumes the convention |
 | Match key `(run_id, job_id, candidate_id, matcher)` and unique `(run_id, job_id, matcher, rank)` | Members 2 and 3; Member 1 updates shared schema/test tooling |
+| `lake.matches` partitioned by `(run_id, matcher)`, one slice per matcher task | Decided by Member 3 as foundation work; Member 2 owns the write method within it |
 | Top-50 interpreted per matcher; contiguous 1-based ranks; descending score, candidate-ID tie break, no padding | Member 2 proposes ranking behavior; Member 3 confirms consumer interpretation |
 | Feature/score nullability, empty skills, unit-vector tolerance of 1e-6, and score bounds containing final score | Member 2, with Member 3 for publishing/analysis consumers |
 | Table-based access to raw experience/deletion metadata for matching | Members 1 and 2, plus Member 3 for publication freshness |
@@ -152,14 +169,15 @@ freeze. Preserve the baseline until a coordinated change is agreed.
 | One primary driving snapshot in manifest `input_snapshot_id` | All stage owners; current proposal: candidates for features, candidate_features for match, matches for publish, null for PostgreSQL ingestion |
 | Immutable completed run outputs; safe retries under the same logical run ID | All stage owners; individual stage algorithms remain with their owners |
 | Terminal manifest status/attempt and executor-count conventions | All owners, including benchmark consumers |
-| Publication support ledger and run-success visibility across PostgreSQL/Iceberg | Member 3 leads; Member 2 confirms match/run interface, Member 1 confirms shared logging/config support |
+| Publication support ledger and run-success visibility across PostgreSQL/Iceberg | Member 3 leads; ledger design now decided by Member 3 (see [run lifecycle](../docs/run-lifecycle.md)); Member 2 still confirms match/run interface, Member 1 shared logging/config support |
 
 Current JSON schemas describe fields, types, nullability, logical keys,
 partitioning and write modes. Generated SQL mirrors those choices. Types use
 STRING/TEXT, DOUBLE, BIGINT counts/snapshot IDs, INT ranks/executor counts,
 BOOLEAN and UTC TIMESTAMP/TIMESTAMPTZ; skills and embeddings use Spark arrays.
 For downstream tables, the choices beyond explicit PLAN requirements remain
-provisional even though validators and tests currently enforce them.
+provisional even though validators and tests currently enforce them, except
+the publication ledger decided by Member 3 (see the Member 3 section below).
 
 ## Member 2 decisions to confirm or implement
 
@@ -193,29 +211,46 @@ is agreed.
 
 Member 3 owns `stages/publish/`, `analysis/`, report figures/structure and B5 with
 Member 1. The PLAN requires staging, one-transaction final swap, LSH-only serving,
-the specified columns/index, and `latest_matches`. It does not prescribe the
-following current proposals, which remain **provisional under Member 3 review**:
+the specified columns/index, and `latest_matches`. The
+[run lifecycle](../docs/run-lifecycle.md) gives the full Write–Audit–Publish
+sequence and the status of each step.
 
-- `prismalake.published_runs` as a successful-publication support ledger, with
-  `run_id`, UTC `published_at`, nullable `input_snapshot_id`, `row_count` and
-  `content_sha256`; append-only local privileges and one immutable success row.
-- Latest-run ordering by `(published_at, run_id)`; a successful empty run making
-  the view empty; retention of earlier successful runs.
-- Canonical JSON SHA-256 digests, same-content retry no-ops and rejection of
-  changed content under an existing successful run ID.
-- Publication serialization/locking, the exact staging/final swap mechanism,
-  validation sequence, and repair after a PostgreSQL commit but failed Iceberg
-  manifest append. The view must remain valid through the chosen compliant swap.
-- Rechecking deletions at publication, invalidating/recomputing a changed run,
-  refresh intervals and post-publication deletion visibility. These require
-  coordination with Members 1 and 2; the PLAN's deleted-record exclusion cannot
-  be weakened, but its precise snapshot/freshness boundary is not specified.
+### Decided by Member 3
 
-The current support table and view are implemented **shared serving DDL**, not
-an implemented publisher or evidence that Member 3 approved this design. Member 3
-may propose a compliant alternative through shared schema/test agreement. Do not
-remove the required latest view, matcher or uncertainty fields. Do not claim
-exactly-once execution or a distributed PostgreSQL/Iceberg transaction.
+- **Published** means made visible to the application through `latest_matches`
+  by Write–Audit–Publish; it is distinct from a stage having succeeded. Pipeline
+  success lives in `lake.run_manifest`, publication in `prismalake.published_runs`.
+  The PLAN's "latest successful run" is read as the latest published run.
+- `prismalake.published_runs` is the publication ledger and keeps exactly its five
+  current fields: `run_id`, UTC `published_at`, nullable `input_snapshot_id`,
+  `row_count` and `content_sha256`. It has no `status` column: every row is a
+  publication, failures belong to the manifest, and the ledger stays append-only.
+- Published runs are immutable and retained; a recomputation uses a new `run_id`.
+- A same-digest retry is a no-op; different content under an already published
+  `run_id` is rejected.
+- The latest run is the highest `(published_at, run_id)`.
+
+### Open or provisional Member 3 items
+
+- Staging table name/lifecycle and the lock serializing publishers. The view
+  must remain valid through the chosen compliant swap.
+- The digest computation method at cluster scale without collecting rows to the
+  driver; the canonical JSON SHA-256 fixture helper is fixture-sized only.
+- The empty-run policy. Under the current view an empty published run makes
+  the view empty; this behavior is not yet decided.
+- Rechecking deletions at publication, refresh intervals and post-publication
+  deletion visibility. These require coordination with Members 1 and 2; the
+  PLAN's deleted-record exclusion cannot be weakened, but its precise
+  snapshot/freshness boundary is not specified.
+- Whether a recomputation under a new `run_id` reruns every stage or reuses
+  upstream outputs (with Members 1 and 2).
+
+The support table and view are implemented shared serving DDL whose ledger
+design Member 3 has now decided; no publisher is implemented yet. Do not remove
+the required latest view, matcher or uncertainty fields. Do not claim
+exactly-once execution or a distributed PostgreSQL/Iceberg transaction; repair
+after a PostgreSQL commit but failed manifest append is a rerun that takes the
+same-digest no-op path.
 
 Member 3 also chooses analysis implementation, notebooks, charts, anonymization
 and report presentation within the PLAN's humanist requirements. Proxy bands,
@@ -228,7 +263,29 @@ not finalized here. No findings, portraits or chart implementation exist yet.
 
 The current `common.run_logging.log_run` implementation appends one observed
 terminal event, `SUCCEEDED` or `FAILED`, per attempt. `(run_id, stage, started_at)`
-is the proposed attempt identity. Counts are nonnegative and finish cannot
+is the proposed attempt identity.
+
+`lake.run_manifest` has a nullable `matcher` column (`lsh`, `keyword` or
+`exact`), required for `stage = 'match'` and null for every other stage. It is
+an additive extension of the PLAN Section 5 `run_manifest` field list. The
+schema rejects any other combination, and `log_run` rejects an invalid
+stage/matcher combination before the attempt starts, so no `FAILED` manifest
+event is written for it. `lake.matches` is partitioned by `(run_id, matcher)`,
+so each matcher task's slice is its own partition. Member 3 decided both as
+foundation work so B4 can attribute runtime per matcher. Iceberg scopes MERGE
+and overwrite conflict validation by the write's conflict-detection filter, not
+the partition spec, so validation is scoped to one slice only when the write
+filters the target by literal `run_id` and `matcher` predicates (in the MERGE
+condition, or a partition-scoped overwrite). Member 2 still owns the write
+method (`x-write-mode` and keys are unchanged) and must pass `matcher=` to
+`log_run` for every match event. The attempt identity stays
+`(run_id, stage, started_at)`; whether to include `matcher` in it is an open
+shared convention for all owners. The
+lake DDL is `CREATE TABLE IF NOT EXISTS` (`common.tables.initialize_lake`), so
+it never evolves an existing table: a local warehouse created before this
+change keeps an unpartitioned `lake.matches` and a manifest without `matcher`,
+and appends then fail. Recreate those two tables, or the disposable warehouse
+volume, before running against it. Counts are nonnegative and finish cannot
 precede start. Local `num_executors=1` represents the local execution process;
 cluster allocation/dynamic-executor accounting must be verified and agreed.
 
@@ -271,11 +328,13 @@ validates interfaces rather than computing rankings; fixture generation uses
 mock embeddings/scores and a fixture digest helper; local loading directly seeds
 examples; the pipeline runner and tests invoke/validate future stages rather
 than implement them. The serving ledger/view and associated tests are shared
-DDL/contracts with provisional Member 3 policies. Member 2/3 implementation
+DDL/contracts; the ledger design is decided by Member 3, with the publisher's
+staging, locking and empty-run policies still open. Member 2/3 implementation
 directories contain instructions and placeholders only.
 
 The foundation supports GitHub handoff and independent local development. It
-is not a completed pipeline, a team-approved freeze or verified remote deployment.
-Confirm the decisions above with affected owners before freeze. Member 1 defaults
-need no additional approval of another member's internal implementation. Commit
+is not a completed pipeline or verified remote deployment. Member 3 declared the
+contract freeze above as project architect; raise an objection on the matching
+audit issue and resolve it with every affected owner. Member 1 defaults need no
+additional approval of another member's internal implementation. Commit
 and push only as authorized by the current task; no new stage logic is included.

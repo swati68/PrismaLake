@@ -21,6 +21,10 @@ jobs:
           docker compose config --quiet
       - name: Build pinned runtime
         run: docker compose build spark
+      - name: Lint and format check (Ruff)
+        run: >-
+          docker compose run --rm --no-deps --entrypoint sh spark -c
+          "pl-python -m ruff check --no-cache . && pl-python -m ruff format --check --no-cache ."
       - name: Unit tests and schema/fixture contracts
         run: docker compose run --rm --no-deps --entrypoint pl-python spark -m pytest tests/unit tests/contracts -p no:cacheprovider
       - name: Start and check required local services
@@ -35,7 +39,7 @@ jobs:
         run: docker compose exec -T spark pl-python -m pytest tests/integration -p no:cacheprovider
       - name: Run implemented module tests
         run: |
-          docker compose exec -T spark pl-python -c 'from pathlib import Path; import subprocess; paths=[str(p) for p in Path("stages").glob("*/tests") if list(p.glob("test_*.py"))]; print("Module test directories:", paths or "none implemented yet"); subprocess.run(["pl-python", "-m", "pytest", "-p", "no:cacheprovider", *paths], check=True) if paths else None'
+          docker compose exec -T spark pl-python -m scripts.run_module_tests
       - name: Report real pipeline availability
         id: pipeline
         run: |

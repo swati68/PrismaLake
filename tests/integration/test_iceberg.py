@@ -18,8 +18,7 @@ def test_spark_initialization_jdbc_and_distributed_arrow(spark, config, loaded_f
     assert read_table(spark, config, "prismalake.matches").count() >= 225
 
     def echo_batches(batches):
-        for batch in batches:
-            yield batch
+        yield from batches
 
     assert spark.range(10).mapInPandas(echo_batches, "id long").count() == 10
 
@@ -27,15 +26,27 @@ def test_spark_initialization_jdbc_and_distributed_arrow(spark, config, loaded_f
 def test_iceberg_create_write_read_merge_and_snapshot(spark, config):
     name = f"{config['catalog']['name']}.{config['catalog']['namespace']}.smoke_{uuid4().hex}"
     try:
-        spark.sql(f"CREATE TABLE {name} (id BIGINT NOT NULL, value STRING) USING iceberg TBLPROPERTIES ('format-version'='2')")
+        spark.sql(
+            f"CREATE TABLE {name} (id BIGINT NOT NULL, value STRING) USING iceberg TBLPROPERTIES ('format-version'='2')"
+        )
         spark.sql(f"INSERT INTO {name} VALUES (1, 'before')")
         before = spark.sql(f"SELECT snapshot_id FROM {name}.snapshots").first()[0]
-        spark.sql(f"MERGE INTO {name} t USING (SELECT 1L AS id, 'after' AS value) s ON t.id=s.id WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *")
+        spark.sql(
+            f"MERGE INTO {name} t USING (SELECT 1L AS id, 'after' AS value) s ON t.id=s.id WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *"
+        )
         assert spark.table(name).first()["value"] == "after"
-        assert spark.read.option("snapshot-id", str(before)).format("iceberg").load(name).first()["value"] == "before"
+        assert (
+            spark.read.option("snapshot-id", str(before))
+            .format("iceberg")
+            .load(name)
+            .first()["value"]
+            == "before"
+        )
         probe = {**config, "tables": {**config["tables"], "lake.smoke": name.split(".", 1)[1]}}
         assert current_snapshot_id(spark, probe, "lake.smoke") != before
-        spark.sql(f"CALL {config['catalog']['name']}.system.rollback_to_snapshot(table => '{name.split('.', 1)[1]}', snapshot_id => {before})")
+        spark.sql(
+            f"CALL {config['catalog']['name']}.system.rollback_to_snapshot(table => '{name.split('.', 1)[1]}', snapshot_id => {before})"
+        )
         assert current_snapshot_id(spark, probe, "lake.smoke") == before
         assert spark.table(name).first()["value"] == "before"
     finally:
@@ -50,17 +61,26 @@ def test_all_lake_table_columns_and_fixture_counts(spark, config, loaded_fixture
         assert frame.schema == spark_schema(logical)
         if logical != "lake.run_manifest":
             assert frame.count() == len(rows)
-    for logical in ("lake.candidates", "lake.jobs"):
+    for logical, fields in [
+        ("lake.candidates", ["category"]),
+        ("lake.jobs", ["category"]),
+        ("lake.matches", ["run_id", "matcher"]),
+    ]:
         partitions = spark.table(f"{table_name(config, logical)}.partitions")
-        assert partitions.schema["partition"].dataType.fieldNames() == ["category"]
+        assert partitions.schema["partition"].dataType.fieldNames() == fields
 
 
 def test_local_fixture_lake_replacement_is_idempotent(spark, config, loaded_fixtures):
-    before = {table: read_table(spark, config, table).count() for table in ("lake.candidates", "lake.matches")}
+    before = {
+        table: read_table(spark, config, table).count()
+        for table in ("lake.candidates", "lake.matches")
+    }
     seed_lake(spark, config, loaded_fixtures)
     assert before == {table: read_table(spark, config, table).count() for table in before}
     with pytest.raises(ValueError, match="Append-only"):
-        replace_fixture_table(spark.table(table_name(config, "lake.run_manifest")), config, "lake.run_manifest")
+        replace_fixture_table(
+            spark.table(table_name(config, "lake.run_manifest")), config, "lake.run_manifest"
+        )
 
 
 def test_matching_can_join_metadata_without_stage_imports(spark, config, loaded_fixtures):
@@ -82,7 +102,13 @@ def test_append_only_manifest_records_success_failure_and_retry(spark, config, l
     with pytest.raises(RuntimeError, match="deliberate"):
         with log_run(spark, config, run, "ingest", input_snapshot_id=snapshot):
             raise RuntimeError("deliberate test failure")
+    with log_run(spark, config, run, "match", matcher="lsh"):
+        pass
     rows = read_table(spark, config, "lake.run_manifest").where(f"run_id='{run}'").collect()
-    assert len(rows) == 2
-    assert {row.status for row in rows} == {"SUCCEEDED", "FAILED"}
-    assert len({row.started_at for row in rows}) == 2
+    assert len(rows) == 3
+    assert {(row.stage, row.matcher, row.status) for row in rows} == {
+        ("ingest", None, "SUCCEEDED"),
+        ("ingest", None, "FAILED"),
+        ("match", "lsh", "SUCCEEDED"),
+    }
+    assert len({row.started_at for row in rows}) == 3

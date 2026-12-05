@@ -1,7 +1,8 @@
 # Publishing
 
 Supplement the root `AGENTS.md`; read both original specifications before work.
-Owner: **Member 3**. Serve lake-computed rankings as ordinary PostgreSQL results.
+Owner: **Member 3 — Ashley Goluoglu**. Serve lake-computed rankings as ordinary
+PostgreSQL results.
 
 - Input: `lake.matches`; filter to the **LSH** matcher only. Develop against a
   fixture matches table independently of Member 2's implementation.
@@ -9,15 +10,22 @@ Owner: **Member 3**. Serve lake-computed rankings as ordinary PostgreSQL results
   `prismalake.latest_matches` view for the latest successful run; append stage
   timing and row counts to `lake.run_manifest`.
 - Section 5 is authoritative: retain every match field, including matcher and
-  uncertainty bounds. Serving DDL and the required latest view now exist. Review
-  `contracts/ASSUMPTIONS.md`: the current successful-run ledger, immutable-run
-  convention, latest/empty-run policies and digest are shared development
-  proposals, not evidence of Member 3's approval or a completed publisher.
+  uncertainty bounds. Serving DDL and the required latest view now exist.
+- Follow the Write–Audit–Publish sequence in
+  [docs/run-lifecycle.md](../../docs/run-lifecycle.md). Decided by Member 3:
+  "published" means visible through `latest_matches`, distinct from succeeded;
+  `prismalake.published_runs` keeps exactly `run_id`, `published_at`,
+  `input_snapshot_id`, `row_count` and `content_sha256`, with no status column;
+  published runs are immutable and retained, and a recomputation uses a new
+  `run_id`; a same-digest retry is a no-op and different content under a
+  published `run_id` is rejected; latest is the highest
+  `(published_at, run_id)`.
 - Write through a staging table and swap to final in a **single transaction**.
-  Member 3 chooses the compliant swap, serialization and recovery implementation.
-  Confirm the provisional support-ledger/digest/interface policies with affected
-  owners before freeze. Keep the latest view valid and avoid exposing partial
-  results; do not rebuild scoring here.
+  Still open: staging table name, publisher lock, digest computation at scale,
+  deletion recheck at publication (with Members 1 and 2), empty-run policy,
+  refresh interval, recompute scope (whether a new `run_id` reruns every stage)
+  and the other open items in the run lifecycle. Keep the latest view valid and
+  avoid exposing partial results; do not rebuild scoring here.
 - Depend on `common/`, config, and `contracts/`; no imports from matching code.
   Write credentials are scoped to `prismalake`; do not alter `app` source tables
   or lake features. Coordinate shared helper changes with Member 1.
@@ -26,5 +34,6 @@ Owner: **Member 3**. Serve lake-computed rankings as ordinary PostgreSQL results
   columns, LSH-only publication, reruns, transaction failure, and the latest view.
 
 Shared lake match/serving fixtures, DDL and utilities exist; follow
-`README.md` for loading/testing commands. Direct fixture bootstrap is not a publishing stage.
+`README.md` for loading/testing commands. Direct fixture bootstrap is not a
+publishing stage.
 No actual staging/swap, JDBC publication or recovery algorithm is implemented.
