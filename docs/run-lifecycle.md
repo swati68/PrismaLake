@@ -175,7 +175,7 @@ and Member 1 (orchestration)]* Rationale:
   baseline does not force recomputation of LSH matches for ~230K candidates ×
   ~142K jobs.
 - Per-matcher executor sizing, so B3 executor scaling and B4 LSH-versus-exact
-  runtime are measured per strategy rather than as one mixed application.
+  runtime are measured per matcher rather than as one mixed application.
 - Publish depends only on `match_lsh`, so serving is not blocked by slower
   baselines.
 - Exact matching runs on a sample: the full ~3×10¹⁰ pairs are infeasible, and
@@ -216,7 +216,7 @@ per-matcher config overlay. Until decided, no flag or config key exists.
      keep it fixed for the attempt.
   2. Read the inclusive window `[watermark − 300 s, upper_bound]` over Spark
      JDBC; with no state row, read all rows through the upper bound.
-  3. `MERGE INTO` the raw table by source ID, keeping soft-deletion tombstones,
+  3. `MERGE INTO` the raw table by source ID, keeping soft-deleted rows,
      never overwriting a newer `updated_at` with an older replayed row, and
      failing on conflicting payloads at an equal timestamp.
   4. Commit the raw table, then advance that source's watermark in a separate
@@ -261,12 +261,12 @@ per-matcher config overlay. Until decided, no flag or config key exists.
 - **Writes:** `lake.matches` (`run_id`, `job_id`, `candidate_id`, `matcher`,
   component scores, `final_score`, `score_low`, `score_high`, `rank`,
   `computed_at`). *[PLAN]*
-- **Fixed behavior:** LSH (Spark MLlib), keyword and exact strategies behind one
+- **Fixed behavior:** LSH (Spark MLlib), keyword and exact matchers behind one
   interface; top 50 per job; scores in 0–1; weights from config; deleted
   records never matched; the formula and uncertainty method are documented by
   Member 2. *[PLAN]*
 - **Step order:** read features at a pinned snapshot, generate and score
-  candidate pairs with the selected strategy, rank, write the task's own
+  candidate pairs with the selected matcher, rank, write the task's own
   `(run_id, matcher)` slice, append the event. Slice rule *[Proposed by Member 3
   — confirm with Members 1 and 2]*. Per-matcher top 50 with contiguous ranks and
   candidate-ID tie break is *[Proposed — confirm with Members 2 and 3]*.
@@ -277,7 +277,7 @@ per-matcher config overlay. Until decided, no flag or config key exists.
   *[Proposed — confirm with Members 1 and 2]*
 - **Manifest event:** `stage = 'match'`, one per matcher task,
   `input_snapshot_id` the `candidate_features` snapshot. *[Proposed — confirm
-  with all stage owners]* Each event sets `matcher` to its strategy, which
+  with all stage owners]* Each event sets `matcher` to its matcher, which
   `log_run(..., matcher=...)` requires for `match` and forbids elsewhere, so
   B3/B4 attribute timing per matcher. *[Decided (Member 3)]* `matcher` is an
   additive extension of the PLAN Section 5 `run_manifest` field list.
@@ -296,11 +296,11 @@ shared convention. *[Proposed — confirm with all stage owners]*
 
 - **Reads:** lake tables and `lake.run_manifest`. **Writes:** charts and
   aggregate exports, as Spark jobs plus JupyterHub notebooks. *[PLAN]*
-- **Analyses:** lossiness by `unmapped_text_ratio`, score-range overlap,
+- **Analyses:** information loss by `unmapped_text_ratio`, score-range overlap,
   top-50 share versus pool share per proxy group, semantic versus keyword
   visibility, one anonymized portrait per key finding. *[PLAN]*
 - **Step order, rerun behavior, entry point, chart tooling and export
-  locations:** *[Open (Member 3)]*. Proxy band definitions need agreement with
+  locations:** *[Open (Member 3)]*. Proxy group definitions need agreement with
   Member 2 and the affected data owner. *[Open (Member 3)]*
 - **Manifest event:** `stage = 'analyze'`. *[PLAN]* for the event; its
   `input_snapshot_id` meaning is *[Open (Member 3)]*.

@@ -56,7 +56,7 @@ of the exposed interface, not reapprove Member 1's implementation method.
 - Feature embeddings are normalized and 384-dimensional. The PLAN specifies
   initial `all-MiniLM-L6-v2`, distributed `mapInPandas`, and one model load per
   executor. These requirements do not finalize extraction or matcher parameters.
-- Matching has LSH, keyword and exact strategies behind one interface, top 50
+- Matching has LSH, keyword and exact matchers behind one interface, top 50
   per job, configured score weights, and documented uncertainty ranges.
 - Serving retains every match column, publishes LSH only, has the
   `(job_id, run_id, rank)` index and the required latest-successful-run view.
@@ -106,7 +106,7 @@ references; Member 1 must enforce raw/state uniqueness in the eventual job.
   **300-second lookback**. With no state row, perform an initial read covering
   all source rows through the upper bound. Replay equal-timestamp boundaries;
   strict `updated_at > watermark` alone is not the adopted read contract.
-- Merge by source ID, retaining soft-deletion tombstones. Do not overwrite newer
+- Merge by source ID, retaining soft-deleted rows. Do not overwrite newer
   source timestamps with older replayed rows. Conflicting payloads for one ID
   at an equal timestamp must fail, not be resolved arbitrarily.
 - Commit the raw Iceberg table first, then advance that source's watermark.
@@ -163,7 +163,7 @@ freeze. Preserve the baseline until a coordinated change is agreed.
 | Match key `(run_id, job_id, candidate_id, matcher)` and unique `(run_id, job_id, matcher, rank)` | Members 2 and 3; Member 1 updates shared schema/test tooling |
 | `lake.matches` partitioned by `(run_id, matcher)`, one slice per matcher task | Decided by Member 3 as foundation work; Member 2 owns the write method within it |
 | Top-50 interpreted per matcher; contiguous 1-based ranks; descending score, candidate-ID tie break, no padding | Member 2 proposes ranking behavior; Member 3 confirms consumer interpretation |
-| Feature/score nullability, empty skills, unit-vector tolerance of 1e-6, and score bounds containing final score | Member 2, with Member 3 for publishing/analysis consumers |
+| Feature/score nullability, empty skills, unit-vector tolerance of 1e-6, and score ranges containing final score | Member 2, with Member 3 for publishing/analysis consumers |
 | Table-based access to raw experience/deletion metadata for matching | Members 1 and 2, plus Member 3 for publication freshness |
 | Full table-to-snapshot mapping in saved `inputs.snapshots` run configuration | All affected stage owners |
 | One primary driving snapshot in manifest `input_snapshot_id` | All stage owners; current proposal: candidates for features, candidate_features for match, matches for publish, null for PostgreSQL ingestion |
@@ -195,8 +195,8 @@ embedding model, dimensions, distributed execution and matcher families, but not
   component treatment, tie handling, or how score ranges are constructed.
 
 The current shared schema makes feature fields nonnull, permits empty skills and
-nullable component scores, and requires final score/bounds/rank/time. `id` keys,
-per-strategy rank rules and numerical tolerance need the shared review above.
+nullable component scores, and requires final score/score range/rank/time. `id` keys,
+per-matcher rank rules and numerical tolerance need the shared review above.
 They do not choose a scoring algorithm. No probabilistic meaning or calibration
 of `score_low`/`score_high` is established by checking their ordering.
 
@@ -253,7 +253,7 @@ after a PostgreSQL commit but failed manifest append is a rerun that takes the
 same-digest no-op path.
 
 Member 3 also chooses analysis implementation, notebooks, charts, anonymization
-and report presentation within the PLAN's humanist requirements. Proxy bands,
+and report presentation within the PLAN's humanist requirements. Proxy groups,
 English-level availability, uncertainty interpretation and analysis metric
 semantics need agreement with Member 2 and the affected data owner. The listed
 proxy families are prescribed; their thresholds and operational definitions are

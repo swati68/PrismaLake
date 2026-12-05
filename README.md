@@ -110,7 +110,7 @@ live scheduler. Unit/contracts check configuration, schemas, determinism, UTC,
 watermarks, embeddings and ranking invariants.
 
 Fixtures provide 200 candidates, 50 jobs, raw and feature examples, 675 lake
-matches across three strategies and 225 LSH serving rows under `run_id='fixture-v1'`.
+matches across three matchers and 225 LSH serving rows under `run_id='fixture-v1'`.
 They include empty/missing fields, 10 deleted candidates and 5 deleted jobs.
 One-hot vectors, fixed scores and the example manifest are not model/benchmark
 results; the example manifest event is not seeded. Fixture metadata records hashes
@@ -137,7 +137,7 @@ an owned branch. Onboarding does not authorize starting business-stage logic.
 | Role | Owned paths / responsibilities | Read next |
 | --- | --- | --- |
 | Member 1 — Swati Singh | `common/`, `stages/ingest/`, `orchestration/`, `scripts/`, `infrastructure/`; platform/ingestion, scale tooling, benchmark harness, B1/B2/B3 and shared B5 | [Ingest](stages/ingest/AGENTS.md), [Airflow](orchestration/airflow/AGENTS.md) |
-| Member 2 — Sanjana Chaudhary | `stages/features/`, `stages/match/`; extraction, embeddings, strategies/scoring, B4 | [Features](stages/features/AGENTS.md), [Match](stages/match/AGENTS.md) |
+| Member 2 — Sanjana Chaudhary | `stages/features/`, `stages/match/`; extraction, embeddings, matchers/scoring, B4 | [Features](stages/features/AGENTS.md), [Match](stages/match/AGENTS.md) |
 | Member 3 — Ashley Goluoglu | `stages/publish/`, `analysis/`, report figures/structure; publication, humanist work, B5 with Member 1 | [Publish](stages/publish/AGENTS.md), [Analysis](analysis/AGENTS.md) |
 
 Ashley Goluoglu (Member 3) also planned and architected the project. Each person
