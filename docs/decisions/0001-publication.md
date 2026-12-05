@@ -44,9 +44,11 @@ Facts these decisions rest on:
 
 ### D1. One shared staging table, owned by the publisher
 
-Staged rows go to `prismalake.matches_staging`. Publish creates it, if it does
-not exist, with `CREATE TABLE IF NOT EXISTS prismalake.matches_staging
-(LIKE prismalake.matches INCLUDING DEFAULTS)`. The app never reads it. Before
+Staged rows go to `prismalake.matches_staging`: the configured name of the
+serving table (`table_name(config, "prismalake.matches")`) plus `_staging`, in
+the same schema. Publish creates it, if it does not exist, with
+`CREATE TABLE IF NOT EXISTS <staging> (LIKE <serving table> INCLUDING
+DEFAULTS)`. The app never reads it. Before
 staging run r, publish deletes r's staged rows. Inside the swap transaction it
 moves r's rows from staging into `prismalake.matches`, then deletes them from
 staging.
@@ -171,12 +173,21 @@ guard.
    than being converted, so equal content always encodes to equal bytes.
 2. **Row hash:** SHA-256 of the canonical row.
 3. **Job hash**, computed on executors with one group per `job_id`: SHA-256 of
-   the job's row hashes (hex), each followed by `"\n"`, in
-   `(rank, candidate_id, row hash)` order. The row hash breaks ties, so even
-   rows the audit would reject hash in a fixed order.
-4. **Run digest**, computed on the driver: SHA-256 of `"<job_id>:<job hash>\n"`
-   lines sorted by `job_id`. Only one short line per job, about 142K at 1x,
-   reaches the driver.
+   the job's row hashes (hex) in `(rank, candidate_id, row hash)` order,
+   joined by `"\n"` with no trailing newline. The row hash breaks ties, so
+   even rows the audit would reject hash in a fixed order.
+4. **Bucket**: the first two hex characters of SHA-256 of the `job_id`
+   (UTF-8), so there are at most 256 buckets.
+5. **Bucket hash**, computed on executors with one group per bucket: SHA-256
+   of the bucket's `"<job_id>:<job hash>"` lines sorted by `job_id`, joined by
+   `"\n"`.
+6. **Run digest**, computed on the driver: SHA-256 of the
+   `"<bucket>:<bucket hash>"` lines of the non-empty buckets, sorted by bucket
+   and joined by `"\n"`. An empty run digests to the SHA-256 of zero bytes.
+
+At most 256 short lines (about 25 KB) reach the driver, whatever the size of
+the run: the same at 1x, 10x and 100x. A test fails if any collect returns
+more than 256 rows.
 
 The functions are `compute_run_digest(frame)` (Spark) and
 `compute_run_digest_from_rows(rows)` (pure Python). The pure-Python function produces the same digest from plain rows, for fixtures
@@ -184,7 +195,8 @@ and tests. Both paths share the canonical encoding function.
 
 **Why:**
 - The digest does not depend on row order or Spark partitioning.
-- It never needs the whole run on the driver.
+- The driver load is fixed (at most 256 lines). It does not grow with rows
+  or jobs.
 - Python is the only encoder, so Spark's own JSON and float formatting play no
   part.
 
@@ -192,6 +204,9 @@ and tests. Both paths share the canonical encoding function.
 - Spark `to_json` + `sha2`: its formatting differs from Python's and between
   versions.
 - An order-independent XOR of row hashes: duplicate rows cancel out.
+- Collecting one line per job to the driver (the first version of this
+  decision): about 142K lines at 1x but about 14M at 100x, so the driver load
+  grew with the data.
 
 **Follow-up:** the fixture scripts still use their own `payload_digest`. They
 switch to `common/digest.py` after draft PR #29 merges, which is tracked in
@@ -229,8 +244,10 @@ a rerun recovers.
   commits. A same digest ends as the no-op path (`SUCCEEDED`); a different
   digest is rejected (`FAILED`). Committing the staged-row delete leaves
   nothing behind for the next attempt.
-- **Audit order.** Rule 2 also counts nulls in required columns. When a column
-  is missing or has the wrong type, the audit reports only that and skips the
+- **Audit order.** Rule 2 checks column names and types. Nulls in required
+  columns are counted separately (`missing_required_values`), and the score
+  and rank rules count nulls where the contract forbids them. When a column is
+  missing or has the wrong type, the audit reports only that and skips the
   value rules, which would fail on the wrong type anyway.
 - **NaN.** The audit's 0–1 range rule rejects NaN scores; the digest also
   rejects NaN as a second guard.

@@ -35,8 +35,12 @@ Implemented: SQL/JSON contracts, deterministic synthetic fixtures, shared config
 Spark/JDBC/table/UTC/run-logging helpers, pinned local Docker services, tests,
 GitHub Actions and read-only Dataproc preflight tooling.
 
+Implemented by Member 3: the publish stage (`stages/publish/`) and the run
+digest (`common/digest.py`), tested on fixtures; see
+[ADR 1](docs/decisions/0001-publication.md).
+
 Pending: actual ingestion, NLP/features, model loading, matching/scoring,
-publication transactions, analysis jobs, scale generation, benchmark harness and
+analysis jobs, scale generation, benchmark harness and
 Airflow DAGs. Seeded outputs are interface examples, not an end-to-end stage run
 or performance evidence. Do not add business logic during an onboarding-only task.
 
