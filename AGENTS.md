@@ -151,9 +151,11 @@ ASSUMPTIONS.md is the decision-status reference:
   `published_runs` ledger and its five fields (no status), published = visible
   through `latest_matches`, immutable retained runs (recompute = new `run_id`),
   same-digest retry no-op, conflicting digest rejected, latest by
-  `(published_at, run_id)`. Open: staging table, lock, scalable digest,
-  deletion recheck, empty-run policy, refresh interval, recompute scope and the
-  other open items in [run lifecycle](docs/run-lifecycle.md).
+  `(published_at, run_id)`. Staging table, lock, digest, empty-run policy and
+  deletion audit are decided in
+  [ADR 1](docs/decisions/0001-publication.md). Open: post-publication deletion
+  visibility, refresh interval, recompute scope and the other open items in
+  [run lifecycle](docs/run-lifecycle.md).
 - **Remote verification:** actual Dataproc compatibility, operational settings,
   model distribution and Supabase access/capacity.
 
