@@ -232,16 +232,13 @@ sequence and the status of each step.
 
 ### Open or provisional Member 3 items
 
-- Staging table name/lifecycle and the lock serializing publishers. The view
-  must remain valid through the chosen compliant swap.
-- The digest computation method at cluster scale without collecting rows to the
-  driver; the canonical JSON SHA-256 fixture helper is fixture-sized only.
-- The empty-run policy. Under the current view an empty published run makes
-  the view empty; this behavior is not yet decided.
-- Rechecking deletions at publication, refresh intervals and post-publication
-  deletion visibility. These require coordination with Members 1 and 2; the
-  PLAN's deleted-record exclusion cannot be weakened, but its precise
-  snapshot/freshness boundary is not specified.
+- Decided in [ADR 1](../docs/decisions/0001-publication.md): the staging table
+  `prismalake.matches_staging`, the publisher lock on `prismalake.matches`, the
+  scalable digest in `common/digest.py`, failing the audit on an empty run, and
+  auditing deletions against the current raw tables without filtering rows.
+- Still open: refresh interval and post-publication deletion visibility (with
+  Member 1, [#31](https://github.com/swati68/PrismaLake/issues/31)). The PLAN's
+  deleted-record exclusion cannot be weakened.
 - Whether a recomputation under a new `run_id` reruns every stage or reuses
   upstream outputs (with Members 1 and 2).
 
@@ -255,7 +252,8 @@ same-digest no-op path.
 Member 3 also chooses analysis implementation, notebooks, charts, anonymization
 and report presentation within the PLAN's humanist requirements. Proxy groups,
 English-level availability, uncertainty interpretation and analysis metric
-semantics need agreement with Member 2 and the affected data owner. The listed
+semantics need agreement with Members 1 and 2; Member 3 proposes them
+([ADR 2](../docs/decisions/0002-analysis-scope.md)). The listed
 proxy families are prescribed; their thresholds and operational definitions are
 not finalized here. No findings, portraits or chart implementation exist yet.
 
@@ -328,9 +326,11 @@ validates interfaces rather than computing rankings; fixture generation uses
 mock embeddings/scores and a fixture digest helper; local loading directly seeds
 examples; the pipeline runner and tests invoke/validate future stages rather
 than implement them. The serving ledger/view and associated tests are shared
-DDL/contracts; the ledger design is decided by Member 3, with the publisher's
-staging, locking and empty-run policies still open. Member 2/3 implementation
-directories contain instructions and placeholders only.
+DDL/contracts; the ledger design is decided by Member 3, and the publisher's
+staging, locking and empty-run policies are decided in
+[ADR 1](../docs/decisions/0001-publication.md) and implemented in
+`stages/publish/`. The Member 2 directories and `analysis/` contain
+instructions and placeholders only.
 
 The foundation supports GitHub handoff and independent local development. It
 is not a completed pipeline or verified remote deployment. Member 3 declared the

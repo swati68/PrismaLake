@@ -35,8 +35,12 @@ Implemented: SQL/JSON contracts, deterministic synthetic fixtures, shared config
 Spark/JDBC/table/UTC/run-logging helpers, pinned local Docker services, tests,
 GitHub Actions and read-only Dataproc preflight tooling.
 
+Implemented by Member 3: the publish stage (`stages/publish/`) and the run
+digest (`common/digest.py`), tested on fixtures; see
+[ADR 1](docs/decisions/0001-publication.md).
+
 Pending: actual ingestion, NLP/features, model loading, matching/scoring,
-publication transactions, analysis jobs, scale generation, benchmark harness and
+analysis jobs, scale generation, benchmark harness and
 Airflow DAGs. Seeded outputs are interface examples, not an end-to-end stage run
 or performance evidence. Do not add business logic during an onboarding-only task.
 
@@ -147,9 +151,11 @@ ASSUMPTIONS.md is the decision-status reference:
   `published_runs` ledger and its five fields (no status), published = visible
   through `latest_matches`, immutable retained runs (recompute = new `run_id`),
   same-digest retry no-op, conflicting digest rejected, latest by
-  `(published_at, run_id)`. Open: staging table, lock, scalable digest,
-  deletion recheck, empty-run policy, refresh interval, recompute scope and the
-  other open items in [run lifecycle](docs/run-lifecycle.md).
+  `(published_at, run_id)`. Staging table, lock, digest, empty-run policy and
+  deletion audit are decided in
+  [ADR 1](docs/decisions/0001-publication.md). Open: post-publication deletion
+  visibility, refresh interval, recompute scope and the other open items in
+  [run lifecycle](docs/run-lifecycle.md).
 - **Remote verification:** actual Dataproc compatibility, operational settings,
   model distribution and Supabase access/capacity.
 

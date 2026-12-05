@@ -7,8 +7,9 @@ as ordinary PostgreSQL tables. Talent matching demonstrates scale, information
 loss, uncertainty and whose profiles rankings surface.
 
 **Implemented:** shared contracts, deterministic fixtures, infrastructure helpers,
-local Docker services, tests and CI. **Pending:** ingestion, features/models,
-matching/scoring, publication transactions, analysis and DAG business logic.
+local Docker services, tests and CI, and the publish stage
+(`stages/publish/`, tested on fixtures). **Pending:** ingestion,
+features/models, matching/scoring, analysis and DAG business logic.
 Fixture outputs are synthetic interface examples, not a completed pipeline.
 
 Read [AGENTS.md](AGENTS.md), [contract decisions](contracts/ASSUMPTIONS.md), the

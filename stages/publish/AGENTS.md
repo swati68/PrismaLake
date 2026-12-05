@@ -21,11 +21,12 @@ PostgreSQL results.
   published `run_id` is rejected; latest is the highest
   `(published_at, run_id)`.
 - Write through a staging table and swap to final in a **single transaction**.
-  Still open: staging table name, publisher lock, digest computation at scale,
-  deletion recheck at publication (with Members 1 and 2), empty-run policy,
-  refresh interval, recompute scope (whether a new `run_id` reruns every stage)
-  and the other open items in the run lifecycle. Keep the latest view valid and
-  avoid exposing partial results; do not rebuild scoring here.
+  [ADR 1: Publication](../../docs/decisions/0001-publication.md) decides the
+  staging table, publisher lock, empty-run policy, deletion audit, audit rules
+  and the `common/digest.py` digest. Still open: post-publication deletion
+  visibility and refresh interval (#31, with Member 1) and recompute scope.
+  Keep the latest view valid and avoid exposing partial results; do not
+  rebuild scoring here.
 - Depend on `common/`, config, and `contracts/`; no imports from matching code.
   Write credentials are scoped to `prismalake`; do not alter `app` source tables
   or lake features. Coordinate shared helper changes with Member 1.
@@ -36,4 +37,6 @@ PostgreSQL results.
 Shared lake match/serving fixtures, DDL and utilities exist; follow
 `README.md` for loading/testing commands. Direct fixture bootstrap is not a
 publishing stage.
-No actual staging/swap, JDBC publication or recovery algorithm is implemented.
+The stage is implemented in `run.py`, `core.py` and `serving.py`; see this
+directory's [README](README.md). Its swap locks `prismalake.matches`, because
+the serving writer cannot take that lock mode on the append-only ledger.
