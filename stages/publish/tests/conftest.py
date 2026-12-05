@@ -1,0 +1,93 @@
+"""Publish test fixtures: local stack, fixture lake rows and per-test run cleanup."""
+
+import uuid
+
+import pytest
+
+from common.config import ROOT, load_config, table_name
+from common.contracts import spark_rows, spark_schema
+from common.jdbc import connect
+from common.spark import create_spark
+from common.tables import append_rows, initialize_lake
+from scripts.load_fixtures import seed_lake, seed_postgres
+from scripts.validate_fixtures import validate_fixtures
+
+
+@pytest.fixture(scope="session")
+def config():
+    return load_config(ROOT / "conf/local.yaml")
+
+
+@pytest.fixture(scope="session")
+def spark(config):
+    session = create_spark(config, "PrismaLake publish tests")
+    initialize_lake(session, config)
+    yield session
+    session.stop()
+
+
+@pytest.fixture(scope="session")
+def fixture_data(config, spark):
+    data = validate_fixtures()
+    seed_postgres(config, data)
+    seed_lake(spark, config, data)
+    return data
+
+
+@pytest.fixture
+def new_run_id(config, spark):
+    """Hand out fresh run IDs and remove their lake and serving rows afterwards.
+
+    The fixture run is never republished: its ledger digest predates common/digest.py (#32).
+    """
+    created = []
+
+    def create() -> str:
+        run_id = f"test-publish-{uuid.uuid4().hex[:12]}"
+        created.append(run_id)
+        return run_id
+
+    yield create
+    if created:
+        remove_test_runs(spark, config, created)
+
+
+def remove_test_runs(spark, config, run_ids: list[str]) -> None:
+    # Bootstrap is local test tooling; the ledger is append-only for the serving writer.
+    with connect(config, "bootstrap") as connection:
+        for table in ("prismalake.matches", "prismalake.published_runs"):
+            connection.execute(f"DELETE FROM {table} WHERE run_id = ANY(%s)", (run_ids,))
+        if connection.execute("SELECT to_regclass('prismalake.matches_staging')").fetchone()[0]:
+            connection.execute(
+                "DELETE FROM prismalake.matches_staging WHERE run_id = ANY(%s)", (run_ids,)
+            )
+    matches = table_name(config, "lake.matches")
+    for run_id in run_ids:
+        spark.sql(f"DELETE FROM {matches} WHERE run_id = '{run_id}'")
+
+
+@pytest.fixture
+def build_matches(fixture_data):
+    """Copy the fixture's matches under another run ID, optionally for some matchers only."""
+
+    def build(run_id: str, matchers=("lsh", "keyword", "exact")) -> list[dict]:
+        return [
+            {**row, "run_id": run_id}
+            for row in fixture_data["lake.matches"]
+            if row["matcher"] in matchers
+        ]
+
+    return build
+
+
+@pytest.fixture
+def write_lake_matches(spark, config):
+    """Append contract-valid rows to lake.matches."""
+
+    def write(rows: list[dict]) -> None:
+        frame = spark.createDataFrame(
+            spark_rows("lake.matches", rows), spark_schema("lake.matches")
+        )
+        append_rows(frame, config, "lake.matches")
+
+    return write

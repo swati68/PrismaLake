@@ -1,0 +1,257 @@
+import psycopg
+import pytest
+from pyspark.sql import functions as F  # noqa: N812 (the PySpark convention)
+
+from common.contracts import schema, spark_rows, spark_schema, utc
+from common.digest import compute_payload_digest_from_rows
+from common.jdbc import connect
+from common.tables import current_snapshot_id, read_table
+from stages.publish.core import AuditFailedError, ConflictingDigestError, PublicationDecision
+from stages.publish.run import publish_run
+from stages.publish.serving import (
+    StagedRowCountError,
+    prepare_staging,
+    publish_staged_rows,
+    stage_rows,
+)
+
+pytestmark = pytest.mark.integration
+
+COLUMNS = list(schema("prismalake.matches")["properties"])
+
+
+def as_served(rows: list[dict]) -> list[tuple]:
+    ordered = sorted(rows, key=lambda row: (row["job_id"], row["rank"]))
+    return [
+        tuple(utc(row[name]) if name == "computed_at" else row[name] for name in COLUMNS)
+        for row in ordered
+    ]
+
+
+def fetch_served_rows(config, run_id: str) -> list[tuple]:
+    with connect(config, "serving") as connection:
+        return connection.execute(
+            f"SELECT {', '.join(COLUMNS)} FROM prismalake.matches "
+            "WHERE run_id = %s ORDER BY job_id, rank",
+            (run_id,),
+        ).fetchall()
+
+
+def fetch_latest_run_ids(config) -> set[str]:
+    with connect(config, "serving") as connection:
+        rows = connection.execute("SELECT DISTINCT run_id FROM prismalake.latest_matches")
+        return {row[0] for row in rows.fetchall()}
+
+
+def fetch_ledger_row(config, run_id: str):
+    with connect(config, "serving") as connection:
+        return connection.execute(
+            "SELECT run_id, published_at, input_snapshot_id, row_count, content_sha256 "
+            "FROM prismalake.published_runs WHERE run_id = %s",
+            (run_id,),
+        ).fetchone()
+
+
+def count_staged_rows(config, run_id: str) -> int:
+    with connect(config, "serving") as connection:
+        return connection.execute(
+            "SELECT count(*) FROM prismalake.matches_staging WHERE run_id = %s", (run_id,)
+        ).fetchone()[0]
+
+
+def fetch_publish_events(spark, config, run_id: str) -> list:
+    manifest = read_table(spark, config, "lake.run_manifest")
+    return (
+        manifest.where((F.col("run_id") == run_id) & (F.col("stage") == "publish"))
+        .orderBy("started_at")
+        .collect()
+    )
+
+
+@pytest.fixture
+def published_run(spark, config, new_run_id, build_matches, write_lake_matches):
+    """A run of the fixture's matches (all three matchers), already published."""
+    run_id = new_run_id()
+    rows = build_matches(run_id)
+    write_lake_matches(rows)
+    outcome = publish_run(spark, config, run_id)
+    return run_id, [row for row in rows if row["matcher"] == "lsh"], outcome
+
+
+def test_publish_serves_every_column_of_the_lsh_rows_only(config, published_run):
+    run_id, lsh_rows, outcome = published_run
+    assert outcome.decision is PublicationDecision.PUBLISH
+    assert outcome.rows_in == outcome.rows_out == len(lsh_rows) == 225
+    assert fetch_served_rows(config, run_id) == as_served(lsh_rows)
+
+
+def test_publish_records_the_ledger_and_switches_latest_matches(spark, config, published_run):
+    run_id, lsh_rows, outcome = published_run
+    ledger = fetch_ledger_row(config, run_id)
+    assert ledger[2:] == (
+        outcome.input_snapshot_id,
+        len(lsh_rows),
+        compute_payload_digest_from_rows(lsh_rows),
+    )
+    assert fetch_latest_run_ids(config) == {run_id}
+    assert count_staged_rows(config, run_id) == 0
+
+
+def test_publish_appends_a_manifest_event(spark, config, published_run):
+    run_id, lsh_rows, outcome = published_run
+    [event] = fetch_publish_events(spark, config, run_id)
+    assert event.status == "SUCCEEDED"
+    assert event.matcher is None
+    assert event.input_snapshot_id == outcome.input_snapshot_id
+    assert event.input_snapshot_id == current_snapshot_id(spark, config, "lake.matches")
+    assert (event.rows_in, event.rows_out) == (len(lsh_rows), len(lsh_rows))
+    assert event.finished_at >= event.started_at
+
+
+def test_same_digest_rerun_is_a_no_op(spark, config, published_run):
+    run_id, lsh_rows, _ = published_run
+    ledger_before = fetch_ledger_row(config, run_id)
+    outcome = publish_run(spark, config, run_id)
+    assert outcome.decision is PublicationDecision.ALREADY_PUBLISHED
+    assert outcome.rows_out == 0
+    assert fetch_ledger_row(config, run_id) == ledger_before
+    assert fetch_served_rows(config, run_id) == as_served(lsh_rows)
+    events = fetch_publish_events(spark, config, run_id)
+    assert [(e.status, e.rows_in, e.rows_out) for e in events][-1] == (
+        "SUCCEEDED",
+        len(lsh_rows),
+        0,
+    )
+
+
+def test_conflicting_digest_is_rejected(spark, config, published_run, write_lake_matches):
+    run_id, lsh_rows, _ = published_run
+    ledger_before = fetch_ledger_row(config, run_id)
+    spark.sql(f"DELETE FROM prismalake.lake.matches WHERE run_id = '{run_id}'")
+    changed = [{**lsh_rows[0], "skill_score": 0.123}, *lsh_rows[1:]]
+    write_lake_matches(changed)
+    with pytest.raises(ConflictingDigestError):
+        publish_run(spark, config, run_id)
+    assert fetch_ledger_row(config, run_id) == ledger_before
+    assert fetch_served_rows(config, run_id) == as_served(lsh_rows)
+    assert fetch_publish_events(spark, config, run_id)[-1].status == "FAILED"
+
+
+def test_leftover_staged_rows_are_replaced(
+    spark, config, new_run_id, build_matches, write_lake_matches
+):
+    run_id = new_run_id()
+    rows = build_matches(run_id, matchers=("lsh",))
+    stale = [{**row, "candidate_id": f"stale_{index}"} for index, row in enumerate(rows[:3])]
+    prepare_staging(config, run_id)
+    insert_staged_rows(config, stale)
+    write_lake_matches(rows)
+    publish_run(spark, config, run_id)
+    assert fetch_served_rows(config, run_id) == as_served(rows)
+    assert count_staged_rows(config, run_id) == 0
+
+
+@pytest.mark.parametrize(
+    "candidate_id", ["candidate_020", "candidate_unknown"], ids=["soft-deleted", "unknown"]
+)
+def test_deleted_or_unknown_entity_fails_the_audit(
+    spark, config, new_run_id, build_matches, write_lake_matches, candidate_id
+):
+    run_id = new_run_id()
+    rows = build_matches(run_id, matchers=("lsh",))
+    rows[-1] = {**rows[-1], "candidate_id": candidate_id}
+    write_lake_matches(rows)
+    with pytest.raises(AuditFailedError, match="unknown_or_deleted_entities"):
+        publish_run(spark, config, run_id)
+    assert_nothing_published(spark, config, run_id, rows_in=len(rows))
+
+
+def test_run_without_lsh_rows_fails_the_audit(
+    spark, config, new_run_id, build_matches, write_lake_matches
+):
+    run_id = new_run_id()
+    write_lake_matches(build_matches(run_id, matchers=("keyword", "exact")))
+    with pytest.raises(AuditFailedError, match="empty_run"):
+        publish_run(spark, config, run_id)
+    assert_nothing_published(spark, config, run_id, rows_in=0)
+
+
+def test_failed_swap_rolls_back_and_keeps_the_previous_run_latest(
+    config, published_run, new_run_id, build_matches
+):
+    previous_run_id, _, _ = published_run
+    run_id = new_run_id()
+    rows = build_matches(run_id, matchers=("lsh",))
+    invalid = [*rows[:-1], {**rows[-1], "rank": 99}]  # violates the serving CHECK on rank
+    prepare_staging(config, run_id)
+    insert_staged_rows(config, invalid)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        publish_staged_rows(
+            config, run_id, input_snapshot_id=None, row_count=len(rows), digest="c" * 64
+        )
+    assert_swap_left_no_trace(config, run_id, previous_run_id)
+
+
+def test_swap_rejects_a_staged_row_count_below_the_audit(
+    spark, config, published_run, new_run_id, build_matches
+):
+    previous_run_id, _, _ = published_run
+    run_id = new_run_id()
+    rows = build_matches(run_id, matchers=("lsh",))
+    prepare_staging(config, run_id)
+    frame = spark.createDataFrame(spark_rows("lake.matches", rows), spark_schema("lake.matches"))
+    stage_rows(frame, config)
+    with connect(config, "serving") as connection:
+        # An overlapping attempt of the same run deleted part of this attempt's staging.
+        connection.execute(
+            "DELETE FROM prismalake.matches_staging WHERE run_id = %s AND rank > 3", (run_id,)
+        )
+    with pytest.raises(StagedRowCountError):
+        publish_staged_rows(
+            config, run_id, input_snapshot_id=None, row_count=len(rows), digest="d" * 64
+        )
+    assert_swap_left_no_trace(config, run_id, previous_run_id)
+
+
+def test_swap_runs_with_the_serving_writer_privileges(config, new_run_id, build_matches):
+    with connect(config, "serving") as connection:
+        assert connection.execute("SELECT current_user").fetchone()[0] == "prismalake_writer"
+        # Why the lock is on prismalake.matches: the writer cannot lock the ledger this strongly.
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute("LOCK TABLE prismalake.published_runs IN SHARE ROW EXCLUSIVE MODE")
+    run_id = new_run_id()
+    rows = build_matches(run_id, matchers=("lsh",))
+    prepare_staging(config, run_id)
+    insert_staged_rows(config, rows)
+    decision, inserted = publish_staged_rows(
+        config,
+        run_id,
+        input_snapshot_id=None,
+        row_count=len(rows),
+        digest=compute_payload_digest_from_rows(rows),
+    )
+    assert (decision, inserted) == (PublicationDecision.PUBLISH, len(rows))
+    assert fetch_latest_run_ids(config) == {run_id}
+
+
+def assert_nothing_published(spark, config, run_id: str, *, rows_in: int) -> None:
+    assert fetch_ledger_row(config, run_id) is None
+    assert fetch_served_rows(config, run_id) == []
+    [event] = fetch_publish_events(spark, config, run_id)
+    assert (event.status, event.rows_in, event.rows_out) == ("FAILED", rows_in, 0)
+
+
+def assert_swap_left_no_trace(config, run_id: str, previous_run_id: str) -> None:
+    assert fetch_ledger_row(config, run_id) is None
+    assert fetch_served_rows(config, run_id) == []
+    assert fetch_latest_run_ids(config) == {previous_run_id}
+
+
+def insert_staged_rows(config, rows: list[dict]) -> None:
+    with connect(config, "serving") as connection:
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                f"INSERT INTO prismalake.matches_staging ({', '.join(COLUMNS)}) "
+                f"VALUES ({', '.join(['%s'] * len(COLUMNS))})",
+                [tuple(row[name] for name in COLUMNS) for row in rows],
+            )
