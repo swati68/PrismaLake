@@ -39,6 +39,9 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _COMPUTED_AT_MICROS = "computed_at_micros"
 WORD_COUNT = 8
 _WORD_BYTES = 4
+_WORD_COLUMNS = tuple(f"word_{index}" for index in range(WORD_COUNT))
+_WORD_SCHEMA = ", ".join(f"{name} LONG" for name in _WORD_COLUMNS)
+_SUM_TYPE = "decimal(38,0)"
 
 
 class MatchTypeError(TypeError):
@@ -73,8 +76,43 @@ def compute_run_digest_from_rows(rows: Iterable[Mapping]) -> str:
 
 
 def compute_run_digest(frame) -> str:
-    """Digest a Spark DataFrame of matches."""
-    raise NotImplementedError("The Spark sum digest is not implemented yet")
+    """Digest a Spark DataFrame of matches; one row reaches the driver; no rows are shuffled.
+
+    UTC guarantee: `computed_at` leaves Spark as `unix_micros(computed_at)`, the
+    instant's microseconds since the epoch, which does not depend on the session
+    or executor time zone. Executors rebuild an aware UTC datetime from it.
+    """
+    (totals,) = aggregate_row_words(frame).collect()
+    word_sums = [int(totals[f"word_sum_{index}"]) for index in range(WORD_COUNT)]
+    return combine_word_sums(int(totals.row_count), word_sums)
+
+
+def aggregate_row_words(frame):
+    """Return one row: `row_count` and the exact sums `word_sum_0` ... `word_sum_7`.
+
+    Executors hash rows and add up partial sums; only those partial results move,
+    to one partition, for the final sum. Sums are `DECIMAL(38,0)`, which holds
+    2**32 times more rows than any run has, and an empty frame gives zeros.
+    """
+    from pyspark.sql import functions as sf
+
+    columns = [
+        _reject_nan(sf, name) if _SPARK_TYPES[name] == "DOUBLE" else sf.col(name)
+        for name in MATCH_COLUMNS
+        if name != "computed_at"
+    ]
+    prepared = frame.select(*columns, sf.unix_micros("computed_at").alias(_COMPUTED_AT_MICROS))
+    words = prepared.mapInPandas(_hash_batches, schema=_WORD_SCHEMA)
+    zero = sf.lit(0).cast(_SUM_TYPE)
+    return words.agg(
+        sf.count(sf.lit(1)).alias("row_count"),
+        *[
+            sf.coalesce(sf.sum(sf.col(f"word_{index}").cast(_SUM_TYPE)), zero).alias(
+                f"word_sum_{index}"
+            )
+            for index in range(WORD_COUNT)
+        ],
+    )
 
 
 def hash_row_words(row: Mapping) -> tuple[int, ...]:
@@ -144,6 +182,15 @@ def _reject_nan(functions, name: str):
         .otherwise(column)
         .alias(name)
     )
+
+
+def _hash_batches(batches):
+    import pandas as pd
+
+    for batch in batches:
+        records = batch.astype(object).where(batch.notna(), None).to_dict("records")
+        words = [hash_row_words(_row_from_record(record)) for record in records]
+        yield pd.DataFrame(words, columns=list(_WORD_COLUMNS), dtype="int64")
 
 
 def _row_from_record(record: dict) -> dict:
