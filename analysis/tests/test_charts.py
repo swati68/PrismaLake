@@ -10,6 +10,7 @@ from analysis.charts import (
     read_results,
     render_all,
 )
+from analysis.results import write_results
 from analysis.run import analyze_run
 
 PROXY_GROUPS = [("experience", "junior"), ("category", "qa")]
@@ -86,6 +87,15 @@ def test_empty_proxy_panel_says_why(tmp_path):
         "Left out: no proxy group reaches 20 candidates"
         in (tmp_path / "visibility.svg").read_text()
     )
+
+
+def test_rows_are_read_in_primary_key_order(config, clean_results):
+    from test_results import sample_results
+
+    clean_results.append("test-charts-order")
+    write_results(config, "test-charts-order", sample_results("test-charts-order", ("y", "x")))
+    rows = read_results(config, "test-charts-order")["prismalake.analysis_visibility"]
+    assert list(rows["proxy_group"]) == ["x", "y"]
 
 
 def test_unknown_run_id_names_the_run(config, fixture_lake):

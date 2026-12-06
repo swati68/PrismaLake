@@ -21,6 +21,7 @@ from matplotlib.ticker import MaxNLocator
 from psycopg import sql
 
 from common.config import load_config, table_name
+from common.contracts import schema
 from common.jdbc import connect
 
 SYNTHETIC_CAPTION = "Synthetic fixture data — not a finding."
@@ -237,9 +238,11 @@ FIGURES: dict[str, Callable[[dict, int], Figure]] = {
 
 
 def _read_run_rows(connection, config: dict, logical: str, run_id: str) -> pd.DataFrame:
+    """The run's rows in primary-key order, so labels come out in the same order every time."""
     cursor = connection.execute(
-        sql.SQL("SELECT * FROM {} WHERE run_id = %s").format(
-            sql.Identifier(*table_name(config, logical).split("."))
+        sql.SQL("SELECT * FROM {} WHERE run_id = %s ORDER BY {}").format(
+            sql.Identifier(*table_name(config, logical).split(".")),
+            sql.SQL(", ").join(map(sql.Identifier, schema(logical)["x-primary-key"])),
         ),
         (run_id,),
     )

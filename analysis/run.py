@@ -25,6 +25,7 @@ from analysis.core import (
 from analysis.proxy_groups import (
     ProxyEdges,
     assign_proxy_groups,
+    check_edges_for_scale,
     merge_small_groups,
     resolve_profile_length_edges,
     select_pool,
@@ -59,6 +60,9 @@ class AnalysisOutcome:
 
 def analyze_run(spark, config: dict, run_id: str) -> AnalysisOutcome:
     """Compute every measure for the run and replace its rows in the analysis tables."""
+    check_edges_for_scale(
+        config["analysis"]["profile_length_edges"], int(config["scale"]["factor"])
+    )
     snapshots, candidates_source = pin_snapshots(spark, config, run_id)
     matches_snapshot = snapshots["lake.matches"]
     with log_run(spark, config, run_id, "analyze", input_snapshot_id=matches_snapshot) as metrics:

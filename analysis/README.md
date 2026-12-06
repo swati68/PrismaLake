@@ -89,7 +89,7 @@ figures to a container path and copy them out. Commit only reviewed figures.
 `experience_edges`, `profile_length_edges`, `quantile_relative_error`,
 `loss_bin_width`. Leave `profile_length_edges` null until the 1x run, then copy
 the edges it records in `prismalake.analysis_runs`; a 10x or 100x run without
-them fails (ADR 4 D5).
+them fails before reading data or logging an event (ADR 4 D5).
 
 ## Scaling
 

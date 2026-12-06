@@ -59,14 +59,19 @@ def compute_profile_length_edges(features, pool, relative_error: float) -> tuple
     return tuple(int(edge) for edge in edges)
 
 
+def check_edges_for_scale(configured, scale_factor: int) -> None:
+    """A 10x or 100x run needs the stored 1x edges; checked before reading data (ADR 4 D5)."""
+    if configured is None and scale_factor > 1:
+        raise MissingEdgesError(scale_factor)
+
+
 def resolve_profile_length_edges(
     configured, features, pool, *, relative_error: float, scale_factor: int
 ) -> tuple[tuple[int, int, int], str]:
     """Use the stored 1x edges; compute them only for a 1x run without them (ADR 4 D5)."""
+    check_edges_for_scale(configured, scale_factor)
     if configured is not None:
         return _validated_edges(configured), EDGES_FROM_CONFIG
-    if scale_factor > 1:
-        raise MissingEdgesError(scale_factor)
     return compute_profile_length_edges(features, pool, relative_error), EDGES_COMPUTED
 
 

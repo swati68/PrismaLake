@@ -101,10 +101,19 @@ def test_manifest_gets_one_analyze_event_with_matches_snapshot(analyzed, spark, 
     assert run_row(config)["matches_snapshot_id"] == outcome.input_snapshot_id
 
 
-def test_scale_run_without_profile_length_edges_fails(spark, config, fixture_lake):
+def analyze_events(spark, config) -> int:
+    manifest = read_table(spark, config, "lake.run_manifest")
+    return manifest.where(
+        (sf.col("run_id") == FIXTURE_RUN) & (sf.col("stage") == "analyze")
+    ).count()
+
+
+def test_scale_run_without_profile_length_edges_fails_before_logging(spark, config, fixture_lake):
     scaled = Config({**with_analysis(config, profile_length_edges=None), "scale": {"factor": 10}})
+    events_before = analyze_events(spark, config)
     with pytest.raises(MissingEdgesError):
         analyze_run(spark, scaled, FIXTURE_RUN)
+    assert analyze_events(spark, config) == events_before
 
 
 def test_computed_edges_are_recorded_with_source_computed(analyzed, config):
