@@ -102,3 +102,24 @@ def test_manifest_matcher_enum_tracks_lake_matches_enum():
     manifest = schema("lake.run_manifest")["properties"]["matcher"]["enum"]
     matches = schema("lake.matches")["properties"]["matcher"]["enum"]
     assert manifest == [*matches, None]
+
+
+def test_nullable_enum_checks_values_only_and_stays_nullable(monkeypatch):
+    """NULL passes a CHECK by itself, so a nullable enum lists only its values."""
+    contract = {
+        "title": "prismalake.enum_probe",
+        "properties": {
+            "status": {
+                "type": ["string", "null"],
+                "enum": ["a", "b's", None],
+                "x-spark-type": "STRING",
+            }
+        },
+        "x-primary-key": ["status"],
+        "x-unique-keys": [],
+    }
+    monkeypatch.setattr("scripts.render_contracts.definitions", lambda: [contract])
+    postgres = render()["postgres.sql"]
+    assert "    status TEXT,\n" in postgres
+    assert "CHECK (status IN ('a', 'b''s'))" in postgres
+    assert "NULL" not in postgres.split("prismalake.enum_probe", 1)[1].split(");", 1)[0]
