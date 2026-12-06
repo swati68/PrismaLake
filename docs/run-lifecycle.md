@@ -302,11 +302,14 @@ shared convention. *[Proposed — confirm with all stage owners]*
 - **Entry point:** `analysis/run.py` with the stage CLI, and analysis work
   after publish. *[Decided (Member 3)]* in
   [ADR 2](decisions/0002-analysis-scope.md).
-- **Step order, rerun behavior, chart tooling and export locations:**
-  *[Open (Member 3)]*. Proxy groups: *[Decided (Member 3)]* in
+- **Results, rerun behavior, chart tooling:** results go to `prismalake.analysis_*`
+  tables, a rerun replaces the run's rows in one transaction, charts use
+  matplotlib. *[Decided (Member 3)]* in
+  [ADR 5](decisions/0005-analysis-outputs.md). Proxy groups: *[Decided (Member 3)]* in
   [ADR 4](decisions/0004-proxy-groups.md).
 - **Manifest event:** `stage = 'analyze'`. *[PLAN]* for the event; its
-  `input_snapshot_id` meaning is *[Open (Member 3)]*.
+  `input_snapshot_id` is the `lake.matches` snapshot. *[Decided (Member 3)]* in
+  ADR 5 D5.
 
 ## 6. Publish: Write–Audit–Publish
 
@@ -418,7 +421,7 @@ raw tables without filtering rows (D4), the audit rules (D5) and the scalable
 | Publish | Transaction fails or aborts | PostgreSQL rolls back; previous run still latest | Rerun from step 4 *[Decided (Member 3)]* |
 | Publish | After commit, before manifest append | Run published, no event | Rerun takes the same-digest no-op path and appends the event *[Decided (Member 3)]* |
 | Publish | Different digest for a published `run_id` | Published run unchanged; `FAILED` event | Use a new `run_id` *[Decided (Member 3)]* |
-| Analyze | Any failure | Partial exports possible | *[Open (Member 3)]* |
+| Analyze | Any failure | None: results are written in one transaction at the end | *[Decided (Member 3)]* in ADR 5 D2 |
 | Any | Hard process death | Possibly no manifest event | Absence is not success; rerun *[Proposed — confirm with all stage owners]* |
 
 ## 8. Open questions

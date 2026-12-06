@@ -86,6 +86,31 @@ Member 2's open definitions of `text_length` and `unmapped_text_ratio`
 (ASSUMPTIONS.md) should cover the same text, so that profile length and
 information loss describe the same thing.
 
+### D5. Profile-length edges: computed at 1x, then fixed
+
+The profile-length edges are three `text_length` values, the 25th, 50th and
+75th percentiles of the 1x pool. They split candidates into the four
+profile-length groups.
+
+- If `analysis.profile_length_edges` in config is empty, the run computes
+  the edges with `approxQuantile`, uses them, and records them in
+  `prismalake.analysis_runs` with `edges_source = 'computed'`. Member 3 then
+  copies the 1x values into `conf/base.yaml`.
+- Once set in config, every run uses them (`edges_source = 'config'`).
+- A 10x or 100x run (`scale.factor > 1`) without edges in config fails
+  before reading data.
+
+**Why:** a group must mean the same texts in every run. If each run
+computed its own quartiles, every run's "shortest 25%" would hold 25% of its
+pool by construction, and the length behind that label would move with the
+data. Synthetic 10x and 100x data need not have the 1x length distribution,
+so a comparison across scales would compare different texts under one name.
+With fixed edges, a profile-length group is a fixed length range, and a
+change in its pool share is itself a finding. Fixed edges also make group
+assignment a comparison per row, with no percentile job at scale.
+[How analysis works](../how-analysis-works.md) §3.3 explains
+`approxQuantile`.
+
 ## Rejected
 
 - **Fields the contracts do not keep.** The contracts keep only title, resume
