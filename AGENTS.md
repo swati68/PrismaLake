@@ -24,8 +24,10 @@ Preserve both originals. Do not redesign or simplify the approved architecture.
 Read [README.md](README.md) for executable onboarding commands,
 [contracts/ASSUMPTIONS.md](contracts/ASSUMPTIONS.md) for decision ownership/status,
 [docs/run-lifecycle.md](docs/run-lifecycle.md) for the ordered run, retry and
-publication sequence, and the relevant module instructions. These summaries do
-not replace the PLAN.
+publication sequence, [docs/glossary.md](docs/glossary.md) for the one word used
+per concept, [docs/decisions/](docs/decisions/) for architecture decision
+records, and the relevant module instructions. These summaries do not replace
+the PLAN. These links resolve (`tests/unit/test_markdown_links.py`).
 
 ## Implemented and pending
 
@@ -33,9 +35,16 @@ Implemented: SQL/JSON contracts, deterministic synthetic fixtures, shared config
 Spark/JDBC/table/UTC/run-logging helpers, pinned local Docker services, tests,
 GitHub Actions and read-only Dataproc preflight tooling.
 
+Implemented by Member 3, tested on fixtures only: the publish stage
+(`stages/publish/`) and the run digest (`common/digest.py`), see
+[ADR 1](docs/decisions/0001-publication.md); the analyze stage
+(`analysis/run.py`), its PostgreSQL analysis tables and the report figures, see
+[ADR 4](docs/decisions/0004-proxy-groups.md) and
+[ADR 5](docs/decisions/0005-analysis-outputs.md).
+
 Pending: actual ingestion, NLP/features, model loading, matching/scoring,
-publication transactions, analysis jobs, scale generation, benchmark harness and
-Airflow DAGs. Seeded outputs are interface examples, not an end-to-end stage run
+scale generation, benchmark harness, Airflow DAGs, a real 1x run, humanist
+findings and portraits. Seeded outputs are interface examples, not an end-to-end stage run
 or performance evidence. Do not add business logic during an onboarding-only task.
 
 ## Architecture and stage interfaces
@@ -50,13 +59,14 @@ or performance evidence. Do not add business logic during an onboarding-only tas
 
 Ingestion uses Spark JDBC, an `updated_at` watermark and Iceberg `MERGE INTO`.
 Features preserve raw context, extract skills/confidence and embed text across
-executors. MLlib LSH reduces candidate pairs; keyword and exact strategies supply
+executors. MLlib LSH reduces candidate pairs; keyword and exact matchers supply
 baselines behind one interface. Matches include component scores, final score,
-uncertainty bounds and ranks. Publication stages data and swaps to final in one
+score ranges and ranks. Publication stages data and swaps to final in one
 transaction. Applications query the latest successful run with plain SQL.
 
 Stages communicate only through agreed tables. Never import another stage's
-implementation, even between features and matching. Put reusable infrastructure
+implementation, even between features and matching
+(`tests/unit/test_stage_boundaries.py`). Put reusable infrastructure
 in `common/`. Each stage accepts a `run_id`, is safely rerunnable, runs independently
 and appends timing/counts to `lake.run_manifest`. Airflow holds no business logic.
 The required future stage CLI is:
@@ -126,8 +136,8 @@ For “I am Member X; verify infrastructure and prepare my environment”:
 PLAN Section 5 fixes required fields. `contracts/schemas/*.schema.json` is the
 machine-readable source; `scripts/render_contracts.py` generates both SQL files.
 Check generation rather than hand-editing derived SQL. Scores are 0–1, timestamps
-UTC, raw tables retain source text and soft deletions, and deleted entities never
-appear in matches. Preserve matcher and uncertainty fields, LSH-only serving,
+UTC (Ruff `DTZ` catches naive datetimes in Python code), raw tables retain
+source text and soft deletions, and deleted entities never appear in matches. Preserve matcher and uncertainty fields, LSH-only serving,
 the required index and `latest_matches` view.
 
 ASSUMPTIONS.md is the decision-status reference:
@@ -144,9 +154,11 @@ ASSUMPTIONS.md is the decision-status reference:
   `published_runs` ledger and its five fields (no status), published = visible
   through `latest_matches`, immutable retained runs (recompute = new `run_id`),
   same-digest retry no-op, conflicting digest rejected, latest by
-  `(published_at, run_id)`. Open: staging table, lock, scalable digest,
-  deletion recheck, empty-run policy, refresh interval, recompute scope and the
-  other open items in [run lifecycle](docs/run-lifecycle.md).
+  `(published_at, run_id)`. Staging table, lock, digest, empty-run policy and
+  deletion audit are decided in
+  [ADR 1](docs/decisions/0001-publication.md). Open: post-publication deletion
+  visibility, refresh interval, recompute scope and the other open items in
+  [run lifecycle](docs/run-lifecycle.md).
 - **Remote verification:** actual Dataproc compatibility, operational settings,
   model distribution and Supabase access/capacity.
 
@@ -161,21 +173,24 @@ Python code in every owned directory follows these rules.
 
 - Small, focused functions; Single Responsibility Principle for every
   function, module and class. Stage business logic stays in pure `core.py`
-  functions; I/O goes through `common/`.
+  functions; I/O goes through `common/`. (Ruff `C901`; allow list in
+  `tests/unit/test_complexity_allow_list.py` may only shrink.)
 - DRY: extract duplicated logic into shared functions. Reusable
   infrastructure belongs in `common/`, never copied between stages and never
   imported across stages.
 - Simplicity over cleverness: readable, straightforward code that teammates
   can debug and hand off.
 - Minimize global state: scope variables tightly; pass config and Spark
-  sessions explicitly instead of module-level singletons.
+  sessions explicitly instead of module-level singletons. (Ruff `PLW0603`)
 - Handle errors deliberately: guard clauses and input validation at
   boundaries, specific exception types, chain with `raise ... from err`;
-  never swallow exceptions or fail silently.
+  never swallow exceptions or fail silently. (Ruff `BLE`, `S110`, `TRY002`,
+  `TRY004`, `TRY201`, `B904`)
 - Automated tests for every behavior (unit tests on fixtures, integration
   where infrastructure is involved); TDD is encouraged.
 - Security: treat external input as untrusted, validate and parameterize SQL,
-  never hard-code credentials, keep pinned dependencies current.
+  never hard-code credentials, keep pinned dependencies current. (Ruff
+  `S608`, `S105`–`S107`)
 
 Naming follows PEP 8: `snake_case` functions and variables, `PascalCase`
 classes, `UPPER_SNAKE_CASE` constants. Use nouns for data and classes
@@ -185,7 +200,7 @@ classes, `UPPER_SNAKE_CASE` constants. Use nouns for data and classes
 words over abbreviations unless universally understood (`url`, `id`, `sql`,
 `jdbc`). Use one term per concept across the codebase: `common.tables` uses
 `read_table`/`append_rows`, so do not add a `fetch_table` or `load_table`
-synonym for the same operation.
+synonym for the same operation. (`tests/unit/test_glossary_words.py`)
 
 Ruff is the linter and formatter, configured in `pyproject.toml` and run by
 CI. The container mounts the repository read-only, so run the checks there
@@ -195,7 +210,9 @@ exactly as CI does: `docker compose exec -T spark pl-python -m ruff check
 pinned in `requirements.lock` (`ruff==0.8.6`), for example `pipx run
 ruff==0.8.6 format .`; other versions may format differently and fail CI. Fix
 findings rather than adding ignores; a necessary `# noqa: <code>` carries a
-reason.
+reason (Ruff `PGH004`, `tests/unit/test_noqa_reasons.py`). Each check is proven
+by a failing case in `tests/lint-cases/`; see
+[ADR 3](docs/decisions/0003-enforce-written-rules.md).
 
 ## Development, security and integration
 
@@ -234,10 +251,10 @@ lake. The proposal's 10¹¹-pair example is motivation, not an executed benchmar
 
 B1 measures pgvector exact top-50 time/memory at 1K/10K/100K/full candidates; B2
 per-stage data scaling; B3 10x with 2/4/8 executors; B4 LSH recall@50 versus exact
-and runtime; B5 latest-view serving latency. Humanist work covers lossiness,
+and runtime; B5 latest-view serving latency. Humanist work covers information loss,
 score-range overlap, group visibility and semantic/keyword differences, with an
-anonymized portrait per key finding. Agree proxy bands/definitions; they are not
-demographics. Acknowledge the dataset's single-country, IT-only limits.
+anonymized portrait per key finding. Proxy groups are defined in
+[ADR 4](docs/decisions/0004-proxy-groups.md); they are not demographics. Acknowledge the dataset's single-country, IT-only limits.
 
 ## Schedule
 

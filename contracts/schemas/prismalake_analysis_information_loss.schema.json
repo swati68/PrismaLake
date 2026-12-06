@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/prismalake.analysis_information_loss",
+  "title": "prismalake.analysis_information_loss",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "proxy": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "experience",
+        "category",
+        "profile_length",
+        "english_level"
+      ]
+    },
+    "proxy_group": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "candidates": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "missing_features": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "p10": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "p25": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "p50": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "p75": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "p90": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "mean": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    }
+  },
+  "required": [
+    "run_id",
+    "proxy",
+    "proxy_group",
+    "candidates",
+    "missing_features",
+    "p10",
+    "p25",
+    "p50",
+    "p75",
+    "p90",
+    "mean"
+  ],
+  "x-primary-key": [
+    "run_id",
+    "proxy",
+    "proxy_group"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}

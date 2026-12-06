@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/prismalake.analysis_experience_by_english",
+  "title": "prismalake.analysis_experience_by_english",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "experience": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "english_level": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "candidates": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "run_id",
+    "experience",
+    "english_level",
+    "candidates"
+  ],
+  "x-primary-key": [
+    "run_id",
+    "experience",
+    "english_level"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}

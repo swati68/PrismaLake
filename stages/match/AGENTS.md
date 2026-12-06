@@ -18,17 +18,17 @@ Owner: **Member 2 — Sanjana Chaudhary**. Match candidates to jobs at scale and
 - Produce top 50 per job; scores are 0–1, timestamps UTC, deleted records never
   match. Scoring weights come from config. Document the formula, missing-feature
   handling, and uncertainty-range method. Location is omitted from the MVP.
-- Implement MLlib LSH, keyword, and exact strategies under `matchers/` behind
+- Implement MLlib LSH, keyword, and exact matchers under `matchers/` behind
   one interface. Convert stored embedding arrays to Spark ML vectors for LSH.
   Avoid a full production all-pairs cross join; exact is the evaluation baseline.
-- Own B4: compare LSH recall@50 against exact and runtime. Preserve strategy
+- Own B4: compare LSH recall@50 against exact and runtime. Preserve matcher
   labels so analysis can compare visibility; only LSH results are published.
 - Depend on `common/`, config, and `contracts/`, never on feature-stage code.
   Develop against fixture tables. Coordinate result columns with Member 3,
   including the published-run ledger and immutable output semantics; do not
   implement publication or rewrite another owner's contracts unilaterally.
 - Future `run.py`, `core.py`, README, and fixture tests follow the root CLI and
-  cover strategy contracts, ranks, score bounds, deletion exclusion, and reruns.
+  cover matcher contracts, ranks, score ranges, deletion exclusion, and reruns.
 
 Shared raw/feature/match fixtures, schemas and utilities exist; follow
 `README.md` for loading/testing commands. Mock match scores are illustrative contract values.

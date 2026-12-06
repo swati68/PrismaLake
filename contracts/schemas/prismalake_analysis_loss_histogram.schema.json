@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/prismalake.analysis_loss_histogram",
+  "title": "prismalake.analysis_loss_histogram",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "proxy": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "experience",
+        "category",
+        "profile_length",
+        "english_level"
+      ]
+    },
+    "proxy_group": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "bin_low": {
+      "type": "number",
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "candidates": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "run_id",
+    "proxy",
+    "proxy_group",
+    "bin_low",
+    "candidates"
+  ],
+  "x-primary-key": [
+    "run_id",
+    "proxy",
+    "proxy_group",
+    "bin_low"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}

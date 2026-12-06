@@ -16,6 +16,15 @@ tables:
   prismalake.matches: prismalake.matches
   prismalake.published_runs: prismalake.published_runs
   prismalake.latest_matches: prismalake.latest_matches
+  prismalake.analysis_runs: prismalake.analysis_runs
+  prismalake.analysis_information_loss: prismalake.analysis_information_loss
+  prismalake.analysis_loss_histogram: prismalake.analysis_loss_histogram
+  prismalake.analysis_visibility: prismalake.analysis_visibility
+  prismalake.analysis_matcher_shift: prismalake.analysis_matcher_shift
+  prismalake.analysis_score_range_overlap: prismalake.analysis_score_range_overlap
+  prismalake.analysis_experience_by_english: prismalake.analysis_experience_by_english
+  prismalake.analysis_suppressed_groups: prismalake.analysis_suppressed_groups
+  prismalake.analysis_stage_timings: prismalake.analysis_stage_timings
 ingestion:
   lookback_seconds: 300
   safety_lag_seconds: 60
@@ -42,6 +51,16 @@ matching:
     num_hash_tables: 8
     max_distance: 1.1
     seed: 2026
+analysis:
+  # Proxy-group rules from ADR 4; measure settings from ADR 5.
+  min_group_size: 20
+  category_min_share: 0.01
+  experience_edges: [1, 3, 5, 10]
+  # Quartile edges of text_length from the 1x run (ADR 4 D5). Null: a 1x run
+  # computes and records them; a 10x or 100x run fails.
+  profile_length_edges: null
+  quantile_relative_error: 0.001
+  loss_bin_width: 0.05
 inputs:
   # Persist actual table -> snapshot IDs with each run's resolved config.
   snapshots: {}
