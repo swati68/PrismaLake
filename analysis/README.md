@@ -52,6 +52,21 @@ docker compose exec -T postgres psql -U postgres -d prismalake \
   -c "\copy (SELECT * FROM prismalake.analysis_visibility WHERE run_id = 'fixture-v1') TO STDOUT WITH CSV HEADER"
 ```
 
+## Charts
+
+```sh
+docker compose exec -T spark pl-python analysis/charts.py --config conf/local.yaml --run-id fixture-v1 --out /tmp/figures
+```
+
+Reads the run's analysis tables (no Spark) and writes SVG and PNG figures with
+matplotlib: information loss, visibility, matcher shift, score-range overlap
+and stage runtime (latest succeeded attempt per stage). A run marked
+`is_synthetic` carries the caption "Synthetic fixture data — not a finding."
+Colors follow the dataviz reference palette in fixed matcher order (`lsh`
+blue, `keyword` orange, `exact` aqua); marker shapes and a legend also carry
+identity. The repository is mounted read-only in the container, so write
+figures to a container path and copy them out. Commit only reviewed figures.
+
 ## Settings
 
 `analysis:` in `conf/base.yaml`: `min_group_size`, `category_min_share`,
