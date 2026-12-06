@@ -35,13 +35,16 @@ Implemented: SQL/JSON contracts, deterministic synthetic fixtures, shared config
 Spark/JDBC/table/UTC/run-logging helpers, pinned local Docker services, tests,
 GitHub Actions and read-only Dataproc preflight tooling.
 
-Implemented by Member 3: the publish stage (`stages/publish/`) and the run
-digest (`common/digest.py`), tested on fixtures; see
-[ADR 1](docs/decisions/0001-publication.md).
+Implemented by Member 3, tested on fixtures only: the publish stage
+(`stages/publish/`) and the run digest (`common/digest.py`), see
+[ADR 1](docs/decisions/0001-publication.md); the analyze stage
+(`analysis/run.py`), its PostgreSQL analysis tables and the report figures, see
+[ADR 4](docs/decisions/0004-proxy-groups.md) and
+[ADR 5](docs/decisions/0005-analysis-outputs.md).
 
 Pending: actual ingestion, NLP/features, model loading, matching/scoring,
-analysis jobs, scale generation, benchmark harness and
-Airflow DAGs. Seeded outputs are interface examples, not an end-to-end stage run
+scale generation, benchmark harness, Airflow DAGs, a real 1x run, humanist
+findings and portraits. Seeded outputs are interface examples, not an end-to-end stage run
 or performance evidence. Do not add business logic during an onboarding-only task.
 
 ## Architecture and stage interfaces

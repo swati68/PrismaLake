@@ -243,7 +243,8 @@ sequence and the status of each step.
   upstream outputs (with Members 1 and 2).
 
 The support table and view are implemented shared serving DDL whose ledger
-design Member 3 has now decided; no publisher is implemented yet. Do not remove
+design Member 3 has decided; the publisher (`stages/publish/`) implements it and
+is tested on fixtures, not yet on a real run. Do not remove
 the required latest view, matcher or uncertainty fields. Do not claim
 exactly-once execution or a distributed PostgreSQL/Iceberg transaction; repair
 after a PostgreSQL commit but failed manifest append is a rerun that takes the
@@ -256,7 +257,10 @@ and their edges are decided by Member 3 in
 against the loaded data (ADR 4 D4).
 Uncertainty interpretation and analysis metric semantics still need agreement
 with Members 1 and 2; Member 3 proposes them
-([ADR 2](../docs/decisions/0002-analysis-scope.md)). No findings, portraits or chart implementation exist yet.
+([ADR 2](../docs/decisions/0002-analysis-scope.md)). The analyze stage and its
+report figures are implemented and tested on fixtures
+([ADR 5](../docs/decisions/0005-analysis-outputs.md)); no findings or portraits
+exist yet, because no real run has been analyzed.
 
 ## Manifest convention awaiting shared confirmation
 

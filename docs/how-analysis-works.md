@@ -6,9 +6,11 @@ others. It is written for the team and for the report. The binding rules are
 in [ADR 4: Proxy groups](decisions/0004-proxy-groups.md) and
 [ADR 2: Analysis scope](decisions/0002-analysis-scope.md).
 
-> **Status, 2026-12-05.** The proxy groups are defined. No analysis code,
-> charts or findings exist yet. The edges in section 3 are not yet checked
-> against the loaded Djinni data (ADR 4 D4).
+> **Status, 2026-12-06.** The proxy groups are defined and the analyze stage
+> and its charts are implemented, tested on fixtures only
+> ([ADR 5](decisions/0005-analysis-outputs.md)). No findings exist yet. The
+> edges in section 3 are not yet checked against the loaded Djinni data
+> (ADR 4 D4).
 
 ## 1. The question
 
