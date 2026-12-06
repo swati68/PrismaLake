@@ -48,6 +48,7 @@ _RUN_SCOPED = ("lake.candidate_features", "lake.matches", "lake.run_manifest")
 _UTC_TEXT = "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX"
 CANDIDATES_FROM_FEATURES_EVENT = "features_event"
 CANDIDATES_FROM_CURRENT = "current"
+SYNTHETIC_MODEL_PREFIX = "synthetic-"
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,7 @@ def resolve_candidates_snapshot(
 ) -> tuple[int | None, str]:
     """The run's latest succeeded features event's raw candidates snapshot, else the current one.
 
+    Events that finish at the same instant resolve to the larger snapshot ID.
     The features event records the lake.candidates snapshot it read
     (docs/run-lifecycle.md 5.2). One row reaches the driver.
     """
@@ -103,7 +105,7 @@ def resolve_candidates_snapshot(
             & (sf.col("status") == "SUCCEEDED")
             & sf.col("input_snapshot_id").isNotNull()
         )
-        .orderBy(sf.col("finished_at").desc())
+        .orderBy(sf.col("finished_at").desc(), sf.col("input_snapshot_id").desc())
         .select("input_snapshot_id")
         .limit(1)
         .collect()
@@ -183,6 +185,7 @@ def compute_results(
             inputs["lake.run_manifest"], run_id
         )
         pool_candidates = pool.count()
+        versions = model_versions(features)
         results["prismalake.analysis_runs"] = [
             {
                 "run_id": run_id,
@@ -192,7 +195,7 @@ def compute_results(
                     for logical, snapshot in snapshots.items()
                 },
                 "candidates_snapshot_source": candidates_source,
-                "model_version": model_version(features),
+                "model_version": ", ".join(versions) or None,
                 "min_group_size": settings["min_group_size"],
                 "category_min_share": settings["category_min_share"],
                 "loss_bin_width": settings["loss_bin_width"],
@@ -212,7 +215,7 @@ def compute_results(
                 "edges_source": edges_source,
                 "pool_candidates": pool_candidates,
                 "slots_outside_pool": count_slots_outside_pool(matches, pool),
-                "is_synthetic": is_synthetic(config, run_id),
+                "is_synthetic": is_synthetic(int(config["scale"]["factor"]), versions),
             }
         ]
     finally:
@@ -238,15 +241,16 @@ def _timestamps_as_utc_text(frame):
     )
 
 
-def model_version(features) -> str | None:
-    """The run's embedding model version(s); one value expected, all listed if several."""
-    versions = sorted(row[0] for row in features.select("model_version").distinct().collect())
-    return ", ".join(versions) or None
+def model_versions(features) -> list[str]:
+    """The run's distinct feature model versions, sorted; one expected, a handful at most."""
+    return sorted(row[0] for row in features.select("model_version").distinct().collect())
 
 
-def is_synthetic(config: dict, run_id: str) -> bool:
-    """Fixture runs and 10x/100x runs are synthetic and never reported as findings."""
-    return run_id.startswith("fixture-") or int(config["scale"]["factor"]) > 1
+def is_synthetic(scale_factor: int, versions: list[str]) -> bool:
+    """A 10x/100x run, or one over synthetic features, is never reported as a finding (ADR 5 D6)."""
+    return scale_factor > 1 or any(
+        version.startswith(SYNTHETIC_MODEL_PREFIX) for version in versions
+    )
 
 
 def parse_arguments(argv=None) -> argparse.Namespace:

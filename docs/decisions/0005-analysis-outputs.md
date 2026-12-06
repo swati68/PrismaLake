@@ -112,6 +112,22 @@ table the run read.
 defines what was ranked, and using the same table as publish lets a reader
 check that analysis and publication saw the same matches.
 
+### D6. A run is synthetic when its scale or its features say so
+
+`prismalake.analysis_runs.is_synthetic` is true when either holds:
+
+- `scale.factor > 1` (a 10x or 100x run of generated data), or
+- any of the run's `lake.candidate_features.model_version` values starts
+  with `synthetic-`. The committed fixtures use
+  `synthetic-onehot-fixture-v1`.
+
+The `run_id` plays no part: CI analyzes the fixture data as `ci-<id>`, and a
+name prefix is a convention nothing enforces.
+
+**Why:** the features record which model produced them, so the data itself
+says whether its scores are synthetic. A feature producer that writes
+generated or stand-in embeddings marks them with the `synthetic-` prefix.
+
 ## Consequences
 
 - ADR 2 D4 is settled: the chart library is matplotlib.

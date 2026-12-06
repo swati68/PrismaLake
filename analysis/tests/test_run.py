@@ -6,11 +6,17 @@ from pyspark.sql import functions as sf
 
 from analysis.proxy_groups import MissingEdgesError
 from analysis.results import ANALYSIS_TABLES
-from analysis.run import analyze_run, parse_arguments, resolve_candidates_snapshot
+from analysis.run import (
+    analyze_run,
+    is_synthetic,
+    parse_arguments,
+    resolve_candidates_snapshot,
+)
 from common.config import Config
 from common.contracts import schema
 from common.jdbc import connect
 from common.tables import current_snapshot_id, read_table
+from scripts.validate_fixtures import validate_fixtures
 
 FIXTURE_RUN = "fixture-v1"
 IDENTIFYING_COLUMNS = {"candidate_id", "job_id", "id", "resume_text", "title", "skills_text"}
@@ -135,6 +141,25 @@ def test_fixture_run_is_marked_synthetic(analyzed, config):
     assert run_row(config)["is_synthetic"] is True
 
 
+def test_any_run_over_synthetic_features_is_synthetic():
+    assert is_synthetic(1, ["synthetic-onehot-fixture-v1"]) is True
+    assert is_synthetic(1, ["all-MiniLM-L6-v2", "synthetic-onehot-fixture-v1"]) is True
+
+
+def test_scale_run_is_synthetic_whatever_its_model():
+    assert is_synthetic(10, ["all-MiniLM-L6-v2"]) is True
+
+
+def test_1x_run_over_real_features_is_not_synthetic():
+    assert is_synthetic(1, ["all-MiniLM-L6-v2"]) is False
+
+
+def test_fixture_features_mark_a_run_synthetic_whatever_its_run_id():
+    """CI analyzes fixture data as ci-<id>; is_synthetic takes no run_id, so the features decide."""
+    versions = {row["model_version"] for row in validate_fixtures()["lake.candidate_features"]}
+    assert is_synthetic(1, sorted(versions)) is True
+
+
 def test_rerun_replaces_the_results(analyzed, config):
     analyzed(min_group_size=1)
     first = count_rows(config, "prismalake.analysis_visibility", FIXTURE_RUN)
@@ -174,6 +199,17 @@ def test_candidates_snapshot_is_the_latest_succeeded_features_event(frame):
         ],
     )
     assert resolve_candidates_snapshot(manifest, current_snapshot_id=42) == (7, "features_event")
+
+
+def test_candidates_snapshot_ties_on_finished_at_go_to_the_larger_snapshot(frame):
+    manifest = frame(
+        "lake.run_manifest",
+        [
+            features_event("03:00", snapshot_id, started_at=f"2026-11-20T02:0{index}:00+00:00")
+            for index, snapshot_id in enumerate((7, 9, 8))
+        ],
+    )
+    assert resolve_candidates_snapshot(manifest, current_snapshot_id=42) == (9, "features_event")
 
 
 def test_candidates_snapshot_falls_back_to_current_without_features_event(frame):
