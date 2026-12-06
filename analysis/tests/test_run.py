@@ -246,26 +246,38 @@ PROBE_STARTED_AT = "2026-11-20T23:59:00+00:00"
 @pytest.fixture
 def features_event_at_seed(spark, config, fixture_lake, frame):
     """A features event for the fixture run naming the seeded candidates snapshot, then more
-    candidates. Afterwards lake.candidates rolls back and the event is deleted, so the
+    candidates. Afterwards both tables return to their earlier snapshots, so the
     session-scoped lake is as other tests expect it."""
     seeded = current_snapshot_id(spark, config, "lake.candidates")
+    manifest_before = current_snapshot_id(spark, config, "lake.run_manifest")
     event = features_event("23:59", seeded, run_id=FIXTURE_RUN, started_at=PROBE_STARTED_AT)
-    append_rows(frame("lake.run_manifest", [event]), config, "lake.run_manifest")
-    late = {"candidate_id": "late-candidate", "is_deleted": False}
-    append_rows(frame("lake.candidates", [late]), config, "lake.candidates")
     try:
+        append_rows(frame("lake.run_manifest", [event]), config, "lake.run_manifest")
+        late = {"candidate_id": "late-candidate", "is_deleted": False}
+        append_rows(frame("lake.candidates", [late]), config, "lake.candidates")
         yield seeded
     finally:
-        candidates = table_name(config, "lake.candidates")
-        spark.sql(
-            f"CALL {config['catalog']['name']}.system.rollback_to_snapshot("  # noqa: S608 - names from config
-            f"table => '{candidates.split('.', 1)[1]}', snapshot_id => {int(seeded)})"
-        )
-        spark.sql(
-            f"DELETE FROM {table_name(config, 'lake.run_manifest')} "  # noqa: S608 - names from config
-            f"WHERE run_id = '{FIXTURE_RUN}' AND stage = 'features' "
-            f"AND started_at = TIMESTAMP '{PROBE_STARTED_AT}'"
-        )
+        restore_snapshot(spark, config, "lake.candidates", seeded)
+        if manifest_before is not None:
+            restore_snapshot(spark, config, "lake.run_manifest", manifest_before)
+        else:
+            # An empty table has no snapshot to return to; remove only the probe event.
+            spark.sql(
+                f"DELETE FROM {table_name(config, 'lake.run_manifest')} "  # noqa: S608 - names from config
+                f"WHERE run_id = '{FIXTURE_RUN}' AND stage = 'features' "
+                f"AND started_at = TIMESTAMP '{PROBE_STARTED_AT}'"
+            )
+
+
+def restore_snapshot(spark, config, logical: str, snapshot_id: int) -> None:
+    """Make snapshot_id current again unless it already is."""
+    if current_snapshot_id(spark, config, logical) == snapshot_id:
+        return
+    table = table_name(config, logical).split(".", 1)[1]
+    spark.sql(
+        f"CALL {config['catalog']['name']}.system.rollback_to_snapshot("  # noqa: S608 - names from config
+        f"table => '{table}', snapshot_id => {int(snapshot_id)})"
+    )
 
 
 def test_pool_is_read_at_the_features_events_candidates_snapshot(

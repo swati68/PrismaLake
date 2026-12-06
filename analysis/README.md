@@ -77,7 +77,7 @@ docker compose exec -T spark pl-python analysis/charts.py --config conf/local.ya
 Reads the run's analysis tables (no Spark) and writes SVG and PNG figures with
 matplotlib: information loss, visibility, matcher shift, score-range overlap
 and stage runtime (latest succeeded attempt per stage). A run marked
-`is_synthetic` carries the caption "Synthetic fixture data — not a finding."
+`is_synthetic` carries the caption "Synthetic data — not a finding."
 Colors follow the dataviz reference palette in fixed matcher order (`lsh`
 blue, `keyword` orange, `exact` aqua); marker shapes and a legend also carry
 identity. The repository is mounted read-only in the container, so write

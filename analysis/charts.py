@@ -24,7 +24,7 @@ from common.config import load_config, table_name
 from common.contracts import schema
 from common.jdbc import connect
 
-SYNTHETIC_CAPTION = "Synthetic fixture data — not a finding."
+SYNTHETIC_CAPTION = "Synthetic data — not a finding."
 PROXY_TITLES = {
     "experience": "Experience",
     "category": "Category",

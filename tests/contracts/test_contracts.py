@@ -109,17 +109,19 @@ def test_nullable_enum_checks_values_only_and_stays_nullable(monkeypatch):
     contract = {
         "title": "prismalake.enum_probe",
         "properties": {
+            "id": {"type": "string", "x-spark-type": "STRING"},
             "status": {
                 "type": ["string", "null"],
                 "enum": ["a", "b's", None],
                 "x-spark-type": "STRING",
-            }
+            },
         },
-        "x-primary-key": ["status"],
+        "x-primary-key": ["id"],
         "x-unique-keys": [],
     }
     monkeypatch.setattr("scripts.render_contracts.definitions", lambda: [contract])
     postgres = render()["postgres.sql"]
     assert "    status TEXT,\n" in postgres
     assert "CHECK (status IN ('a', 'b''s'))" in postgres
-    assert "NULL" not in postgres.split("prismalake.enum_probe", 1)[1].split(");", 1)[0]
+    table = postgres.split("prismalake.enum_probe", 1)[1].split(");", 1)[0]
+    assert not [line for line in table.splitlines() if "status" in line and "NULL" in line]
