@@ -84,6 +84,38 @@ four proxy groups of equal size, so their shares compare fairly.
 `text_length` measures the input text, not a model result, so it passes test
 2 in section 2.
 
+**What the edges are.** The edges are three lengths: the 25th, 50th and 75th
+percentiles of `text_length` in the 1x pool. A candidate whose length is below
+the first edge is in the shortest 25%, and so on.
+
+**Why 1x fixes them for every run.** The edges turn "short profile" into a
+fixed length range. If the 10x or 100x run computed its own quartiles, its
+shortest 25% would always hold a quarter of its pool, whatever its texts
+look like, and the length behind the label would move with the data. The
+synthetic scale data need not have the 1x length distribution, so the same
+label would name different texts, and visibility across scales would not
+compare. With the 1x edges stored in config, every run uses the same ranges.
+If a scale run has more short texts, that shows up as a larger pool share for
+the shortest group, which is information rather than noise. ADR 4 D5 holds
+the rule: before the 1x edges are stored, a run computes and records its own;
+a scale run without stored edges fails.
+
+**What `approxQuantile` does.** An exact percentile needs every value in
+sorted order, which means a global sort of the whole pool across the cluster.
+Spark's `DataFrame.approxQuantile` avoids that. Each executor builds a small
+summary of its partition's values, a variant of the Greenwald–Khanna quantile
+summary, and Spark merges the summaries. The summary size depends on the
+allowed error, not on the number of rows, so executor memory and the data
+sent to the driver stay small at any scale. With relative error 0.001, the
+returned edge's rank is within 0.1% of the pool size of the true percentile's
+rank: for about 230,000 candidates, within about 230 places. Only the three
+edge values reach the driver.
+
+References: Apache Spark,
+[`DataFrame.approxQuantile`](https://spark.apache.org/docs/3.5.5/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.approxQuantile.html);
+M. Greenwald and S. Khanna, "Space-efficient online computation of quantile
+summaries", SIGMOD 2001.
+
 ### 3.4 English level
 
 Source: `lake.candidates.english_level`. Proxy groups: each level the data
@@ -113,7 +145,7 @@ For each proxy group the analysis computes:
 | Information loss | The distribution of `unmapped_text_ratio`. |
 | Visibility | The proxy group's share of top-50 slots divided by its pool share, per matcher. A value of 1 means it appears as often as its size predicts. |
 | Semantic versus keyword | The share of its candidates who reach some top 50 with `lsh` but not with `keyword`, and the reverse. |
-| Score-range overlap | How often its top-ranked candidates' score ranges overlap, so a rank gap may not be a real difference. |
+| Score-range overlap | Per matcher and rank, not per proxy group: how often a rank's score range overlaps the next rank's and rank 1's, so a rank gap may not be a real difference ([ADR 5](decisions/0005-analysis-outputs.md) D4). |
 
 Each key finding gets one anonymized portrait: one traced candidate described
 with proxy groups and a paraphrase, never an ID or quoted text.

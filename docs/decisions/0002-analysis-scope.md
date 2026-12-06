@@ -52,6 +52,8 @@ They are proxies, never demographic labels. Their definitions are in
 
 ### D4. Chart library chosen in the analysis batch
 
+Settled by [ADR 5](0005-analysis-outputs.md) D3: matplotlib.
+
 The chart library is chosen when the analysis work starts, and added only
 with Ashley's approval, following the dependency rules in AGENTS.md.
 

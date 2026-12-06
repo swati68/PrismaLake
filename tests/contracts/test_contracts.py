@@ -18,7 +18,7 @@ def test_official_schema_files_and_generated_sql_are_consistent():
         assert set(definition["x-primary-key"]) <= set(definition["properties"])
     for filename, content in render().items():
         assert (ROOT / "contracts" / filename).read_text() == content
-    assert len(list(SCHEMAS.glob("*.json"))) == 11
+    assert len(list(SCHEMAS.glob("*.json"))) == 20
 
 
 def test_deterministic_fixture_contents_and_cross_table_relations():
@@ -102,3 +102,26 @@ def test_manifest_matcher_enum_tracks_lake_matches_enum():
     manifest = schema("lake.run_manifest")["properties"]["matcher"]["enum"]
     matches = schema("lake.matches")["properties"]["matcher"]["enum"]
     assert manifest == [*matches, None]
+
+
+def test_nullable_enum_checks_values_only_and_stays_nullable(monkeypatch):
+    """NULL passes a CHECK by itself, so a nullable enum lists only its values."""
+    contract = {
+        "title": "prismalake.enum_probe",
+        "properties": {
+            "id": {"type": "string", "x-spark-type": "STRING"},
+            "status": {
+                "type": ["string", "null"],
+                "enum": ["a", "b's", None],
+                "x-spark-type": "STRING",
+            },
+        },
+        "x-primary-key": ["id"],
+        "x-unique-keys": [],
+    }
+    monkeypatch.setattr("scripts.render_contracts.definitions", lambda: [contract])
+    postgres = render()["postgres.sql"]
+    assert "    status TEXT,\n" in postgres
+    assert "CHECK (status IN ('a', 'b''s'))" in postgres
+    table = postgres.split("prismalake.enum_probe", 1)[1].split(");", 1)[0]
+    assert not [line for line in table.splitlines() if "status" in line and "NULL" in line]

@@ -31,7 +31,10 @@ contributes report sections; Member 1 retains ownership of the benchmark harness
   Depend on shared contracts/config/helpers and request upstream changes through
   the affected owners. Chart tooling is not finalized by the PLAN.
 
-Shared lake fixtures, DDL and utilities exist; follow `docs/team-handoff.md`.
-All fixture scores/embeddings are synthetic and must not be reported as findings.
-The example manifest file is not loaded into the runtime ledger. No analysis
-jobs, notebooks or actual performance/humanist results are implemented.
+Implemented: `analysis/run.py` (Spark, stage CLI) computes information loss,
+visibility, matcher shift, score-range overlap and the experience × English
+cross per proxy group, and writes them to the analysis tables in one transaction
+([ADR 5](../docs/decisions/0005-analysis-outputs.md)). See [README](README.md).
+All fixture scores/embeddings are synthetic and must not be reported as findings;
+fixture runs are marked `is_synthetic`. Notebooks, portraits and actual
+humanist results do not exist yet.
