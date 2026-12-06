@@ -1,14 +1,14 @@
 # Match stage (Member 2)
 
 Turns this run's feature tables into ranked `lake.matches` rows, one
-`(run_id, matcher)` slice per strategy. See `AGENTS.md` for the module rules.
+`(run_id, matcher)` slice per matcher. See `AGENTS.md` for the module rules.
 
 ## Run
 
 ```bash
-# All three strategies in turn (the plain root CLI):
+# All three matchers in turn (the plain root CLI):
 docker compose exec -T spark spark-submit stages/match/run.py --config conf/local.yaml --run-id <id>
-# One strategy (one Airflow task each: match_lsh, match_keyword, match_exact):
+# One matcher (one Airflow task each: match_lsh, match_keyword, match_exact):
 docker compose exec -T spark spark-submit stages/match/run.py --config conf/local.yaml --run-id <id> --matcher lsh
 ```
 
@@ -28,7 +28,7 @@ never appear in matches. All four tables are read at the snapshots current
 when the stage starts; the `candidate_features` snapshot is the manifest
 `input_snapshot_id`.
 
-## Strategies (one interface: `matchers/base.py`)
+## Matchers (one interface: `matchers/base.py`)
 
 | Matcher | Candidate pairs | Ranked by | Jobs |
 |---|---|---|---|

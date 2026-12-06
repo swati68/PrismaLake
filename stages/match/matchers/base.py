@@ -1,4 +1,4 @@
-"""The one interface every matching strategy implements."""
+"""The one interface every matcher implements."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ PairGenerator = Callable[..., object]
 @dataclass(frozen=True)
 class Matcher:
     name: str
-    # Score components this strategy ranks by (see stages/match/core.py).
+    # Score components this matcher ranks by (see stages/match/core.py).
     components: tuple[str, ...]
-    # Whether this strategy runs on the deterministic baseline job sample.
+    # Whether this matcher runs on the deterministic baseline job sample.
     uses_job_sample: bool
     generate_pairs: PairGenerator

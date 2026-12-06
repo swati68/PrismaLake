@@ -201,7 +201,7 @@ behavior under concurrent writers is unverified on Dataproc. *[Open (Member 1)]*
 
 A task selects its matcher with an optional `--matcher {lsh,keyword,exact}`
 flag; without it, `run.py` runs all three in turn, so the PLAN CLI
-(`--config`, `--run-id`) still works. Each strategy filters its write by
+(`--config`, `--run-id`) still works. Each matcher filters its write by
 literal `run_id` and `matcher` and replaces only its own slice.
 *[Decided (Member 2)]* (Issue #6; see `stages/match/README.md`). The exact
 baseline runs on a deterministic job sample (`matching.baseline_job_sample`).

@@ -1,4 +1,4 @@
-"""All matching strategies by name, in the order `run.py` runs them."""
+"""All matchers by name, in the order `run.py` runs them."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Candidate-pair generation of each strategy behind the shared interface."""
+"""Candidate-pair generation of each matcher behind the shared interface."""
 
 from helpers import CANDIDATE_SCHEMA, JOB_SCHEMA, unit
 
@@ -30,7 +30,7 @@ def pairs(spark, name):
     return {(r.job_id, r.candidate_id) for r in frame.collect()}
 
 
-def test_registry_has_three_strategies():
+def test_registry_has_three_matchers():
     assert set(MATCHERS) == {"lsh", "keyword", "exact"}
     assert MATCHERS["keyword"].components == ("skill", "experience")
 

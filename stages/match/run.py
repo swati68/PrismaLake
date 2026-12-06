@@ -2,9 +2,9 @@
 
     spark-submit stages/match/run.py --config conf/<env>.yaml --run-id <id> [--matcher lsh]
 
-``--matcher`` selects one strategy (one Airflow task each: match_lsh,
+``--matcher`` selects one matcher (one Airflow task each: match_lsh,
 match_keyword, match_exact). Without it, all three run in turn, so the plain
-root CLI still works. Each strategy replaces only its own slice in one commit
+root CLI still works. Each matcher replaces only its own slice in one commit
 and appends its own manifest event.
 """
 
@@ -90,7 +90,7 @@ def run_matcher(spark, config, run_id: str, matcher, jobs, candidates, snapshot_
 
 def main() -> None:
     parser = stage_argument_parser(__doc__)
-    parser.add_argument("--matcher", choices=sorted(MATCHERS), help="Run one strategy only")
+    parser.add_argument("--matcher", choices=sorted(MATCHERS), help="Run one matcher only")
     args = parser.parse_args()
     config = load_config(args.config)
     selected = [MATCHERS[args.matcher]] if args.matcher else list(MATCHERS.values())
