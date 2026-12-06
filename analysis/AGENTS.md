@@ -34,7 +34,8 @@ contributes report sections; Member 1 retains ownership of the benchmark harness
 Implemented: `analysis/run.py` (Spark, stage CLI) computes information loss,
 visibility, matcher shift, score-range overlap and the experience × English
 cross per proxy group, and writes them to the analysis tables in one transaction
-([ADR 5](../docs/decisions/0005-analysis-outputs.md)). See [README](README.md).
+([ADR 5](../docs/decisions/0005-analysis-outputs.md)); `analysis/charts.py`
+renders the report figures from those tables. See [README](README.md).
 All fixture scores/embeddings are synthetic and must not be reported as findings;
 fixture runs are marked `is_synthetic`. Notebooks, portraits and actual
 humanist results do not exist yet.

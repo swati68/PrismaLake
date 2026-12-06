@@ -1,7 +1,6 @@
 """The analyze entry point on the seeded fixture lake."""
 
 import pytest
-from conftest import count_rows, with_analysis
 from pyspark.sql import functions as sf
 
 from analysis.proxy_groups import MissingEdgesError
@@ -23,11 +22,11 @@ IDENTIFYING_COLUMNS = {"candidate_id", "job_id", "id", "resume_text", "title", "
 
 
 @pytest.fixture
-def analyzed(spark, config, fixture_lake, clean_results):
+def analyzed(spark, fixture_lake, clean_results, with_analysis):
     clean_results.append(FIXTURE_RUN)
 
     def run(**settings):
-        return analyze_run(spark, with_analysis(config, **settings), FIXTURE_RUN)
+        return analyze_run(spark, with_analysis(**settings), FIXTURE_RUN)
 
     return run
 
@@ -41,7 +40,7 @@ def run_row(config) -> dict:
         return dict(zip(names, cursor.fetchone(), strict=True))
 
 
-def test_analyze_writes_every_result_table(analyzed, config):
+def test_analyze_writes_every_result_table(analyzed, count_rows):
     outcome = analyzed(min_group_size=1)
     assert outcome.rows_written > 0
     assert outcome.pool_candidates > 0
@@ -51,7 +50,7 @@ def test_analyze_writes_every_result_table(analyzed, config):
             "prismalake.analysis_stage_timings",
             "prismalake.analysis_suppressed_groups",
         }:
-            assert count_rows(config, logical, FIXTURE_RUN) > 0, logical
+            assert count_rows(logical, FIXTURE_RUN) > 0, logical
 
 
 def test_default_minimum_merges_small_groups_so_none_can_be_recovered(analyzed, config):
@@ -114,8 +113,10 @@ def analyze_events(spark, config) -> int:
     ).count()
 
 
-def test_scale_run_without_profile_length_edges_fails_before_logging(spark, config, fixture_lake):
-    scaled = Config({**with_analysis(config, profile_length_edges=None), "scale": {"factor": 10}})
+def test_scale_run_without_profile_length_edges_fails_before_logging(
+    spark, config, fixture_lake, with_analysis
+):
+    scaled = Config({**with_analysis(profile_length_edges=None), "scale": {"factor": 10}})
     events_before = analyze_events(spark, config)
     with pytest.raises(MissingEdgesError):
         analyze_run(spark, scaled, FIXTURE_RUN)
@@ -176,21 +177,21 @@ def test_fixture_features_mark_a_run_synthetic_whatever_its_run_id():
     assert is_synthetic(1, sorted(versions), "ci-1-1") is True
 
 
-def test_rerun_replaces_the_results(analyzed, config):
+def test_rerun_replaces_the_results(analyzed, count_rows):
     analyzed(min_group_size=1)
-    first = count_rows(config, "prismalake.analysis_visibility", FIXTURE_RUN)
+    first = count_rows("prismalake.analysis_visibility", FIXTURE_RUN)
     analyzed(min_group_size=1)
-    assert count_rows(config, "prismalake.analysis_visibility", FIXTURE_RUN) == first
+    assert count_rows("prismalake.analysis_visibility", FIXTURE_RUN) == first
 
 
-def test_stage_timings_copy_the_runs_manifest_events(analyzed, spark, config):
+def test_stage_timings_copy_the_runs_manifest_events(analyzed, spark, config, count_rows):
     analyzed(min_group_size=1)
     events = (
         read_table(spark, config, "lake.run_manifest")
         .where((sf.col("run_id") == FIXTURE_RUN) & (sf.col("stage") != "analyze"))
         .count()
     )
-    assert count_rows(config, "prismalake.analysis_stage_timings", FIXTURE_RUN) >= events
+    assert count_rows("prismalake.analysis_stage_timings", FIXTURE_RUN) >= events
 
 
 def features_event(finished_at: str, snapshot_id: int, **overrides) -> dict:
