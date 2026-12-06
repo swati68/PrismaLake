@@ -55,7 +55,7 @@ class MiniLmEncoder:
                 raise ModelNotFoundError(f"Missing model file: {path}")
         self._tokenizer = Tokenizer.from_file(str(tokenizer_file))
         self._tokenizer.enable_truncation(max_length=MAX_SEQUENCE_LENGTH)
-        self._tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
+        self._tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")  # noqa: S106
         options = onnxruntime.SessionOptions()
         # One thread per Python worker; Spark parallelism comes from executor cores.
         options.intra_op_num_threads = 1
