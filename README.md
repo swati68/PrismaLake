@@ -170,10 +170,10 @@ git switch main
 git pull --ff-only origin main
 ```
 
-Then choose the command for your role (or reuse a suitable existing feature branch):
-
 Human branches are `<name>/<feature>`; agent-created branches default to
 `codex/` (see [AGENTS.md](AGENTS.md)).
+
+Then choose the command for your role (or reuse a suitable existing feature branch):
 
 ```sh
 # Member 1

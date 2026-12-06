@@ -7,8 +7,8 @@ for all three members and their agents. It summarizes and does not replace the
 approved [PLAN](PLAN.pages) ([readable export](PLAN.txt)), the
 [root instructions](../AGENTS.md) or the decision status in
 [ASSUMPTIONS](../contracts/ASSUMPTIONS.md). Publish (Section 6) and analyze
-are implemented and tested on fixtures; ingest, features, match and the DAG are
-not merged yet, so the other steps describe intended behavior.
+are implemented and tested on fixtures. Ingest, features, match and the DAG are
+not merged yet; the steps for them describe intended behavior.
 
 ## 1. Purpose and status legend
 

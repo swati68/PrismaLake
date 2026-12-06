@@ -334,8 +334,9 @@ than implement them. The serving ledger/view and associated tests are shared
 DDL/contracts; the ledger design is decided by Member 3, and the publisher's
 staging, locking and empty-run policies are decided in
 [ADR 1](../docs/decisions/0001-publication.md) and implemented in
-`stages/publish/`. The Member 2 directories and `analysis/` contain
-instructions and placeholders only.
+`stages/publish/`. The analyze stage is implemented in `analysis/` and tested on
+fixtures. On `main`, the Member 2 directories contain instructions and
+placeholders only.
 
 The foundation supports GitHub handoff and independent local development. It
 is not a completed pipeline or verified remote deployment. Member 3 declared the
