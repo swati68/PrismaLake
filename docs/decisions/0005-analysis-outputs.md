@@ -112,21 +112,26 @@ table the run read.
 defines what was ranked, and using the same table as publish lets a reader
 check that analysis and publication saw the same matches.
 
-### D6. A run is synthetic when its scale or its features say so
+### D6. A run is synthetic unless its data shows it is real
 
-`prismalake.analysis_runs.is_synthetic` is true when either holds:
+`prismalake.analysis_runs.is_synthetic` is true when any of these holds:
 
-- `scale.factor > 1` (a 10x or 100x run of generated data), or
-- any of the run's `lake.candidate_features.model_version` values starts
-  with `synthetic-`. The committed fixtures use
-  `synthetic-onehot-fixture-v1`.
+- `scale.factor > 1` (a 10x or 100x run of generated data);
+- the run's `lake.candidate_features` rows have no non-null `model_version`;
+- any of the run's `model_version` values starts with `synthetic-` (the
+  committed fixtures use `synthetic-onehot-fixture-v1`);
+- the `run_id` starts with `fixture-`.
 
-The `run_id` plays no part: CI analyzes the fixture data as `ci-<id>`, and a
-name prefix is a convention nothing enforces.
+The rule fails closed: a run counts as real only when every signal agrees.
+The `model_version` signal is the primary one, because CI analyzes the fixture
+data as `ci-<id>` and a name prefix is a convention nothing enforces. The
+`fixture-` prefix stays as a second signal.
 
 **Why:** the features record which model produced them, so the data itself
 says whether its scores are synthetic. A feature producer that writes
 generated or stand-in embeddings marks them with the `synthetic-` prefix.
+Features that name no model cannot show they are real, so their figures carry
+the synthetic caption rather than appear as findings.
 
 ## Consequences
 

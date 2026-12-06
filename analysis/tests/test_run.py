@@ -15,7 +15,8 @@ from analysis.run import (
 from common.config import Config
 from common.contracts import schema
 from common.jdbc import connect
-from common.tables import current_snapshot_id, read_table
+from common.config import table_name
+from common.tables import append_rows, current_snapshot_id, read_table
 from scripts.validate_fixtures import validate_fixtures
 
 FIXTURE_RUN = "fixture-v1"
@@ -141,23 +142,39 @@ def test_fixture_run_is_marked_synthetic(analyzed, config):
     assert run_row(config)["is_synthetic"] is True
 
 
+REAL_MODEL = "all-MiniLM-L6-v2"
+
+
 def test_any_run_over_synthetic_features_is_synthetic():
-    assert is_synthetic(1, ["synthetic-onehot-fixture-v1"]) is True
-    assert is_synthetic(1, ["all-MiniLM-L6-v2", "synthetic-onehot-fixture-v1"]) is True
+    assert is_synthetic(1, ["synthetic-onehot-fixture-v1"], "ci-1-1") is True
+    assert is_synthetic(1, [REAL_MODEL, "synthetic-onehot-fixture-v1"], "ci-1-1") is True
 
 
 def test_scale_run_is_synthetic_whatever_its_model():
-    assert is_synthetic(10, ["all-MiniLM-L6-v2"]) is True
+    assert is_synthetic(10, [REAL_MODEL], "scale-10x") is True
+
+
+def test_fixture_run_id_is_synthetic_whatever_its_model():
+    assert is_synthetic(1, [REAL_MODEL], "fixture-v2") is True
+
+
+def test_run_without_model_versions_is_synthetic():
+    """Fail closed: features that do not say what produced them are not reported as findings."""
+    assert is_synthetic(1, [], "real-1") is True
+
+
+def test_run_with_only_null_model_versions_is_synthetic():
+    assert is_synthetic(1, [None], "real-1") is True
 
 
 def test_1x_run_over_real_features_is_not_synthetic():
-    assert is_synthetic(1, ["all-MiniLM-L6-v2"]) is False
+    assert is_synthetic(1, [REAL_MODEL], "real-1") is False
 
 
 def test_fixture_features_mark_a_run_synthetic_whatever_its_run_id():
-    """CI analyzes fixture data as ci-<id>; is_synthetic takes no run_id, so the features decide."""
+    """CI analyzes fixture data as ci-<id>; the features' model version marks it synthetic."""
     versions = {row["model_version"] for row in validate_fixtures()["lake.candidate_features"]}
-    assert is_synthetic(1, sorted(versions)) is True
+    assert is_synthetic(1, sorted(versions), "ci-1-1") is True
 
 
 def test_rerun_replaces_the_results(analyzed, config):
@@ -222,6 +239,54 @@ def test_fixture_run_records_the_current_candidates_snapshot(analyzed, spark, co
     row = run_row(config)
     assert row["candidates_snapshot_source"] == "current"
     assert row["candidates_snapshot_id"] == current_snapshot_id(spark, config, "lake.candidates")
+
+
+PROBE_STARTED_AT = "2026-11-20T23:59:00+00:00"
+
+
+@pytest.fixture
+def features_event_at_seed(spark, config, fixture_lake, frame):
+    """A features event for the fixture run naming the seeded candidates snapshot, then more
+    candidates. Afterwards lake.candidates rolls back and the event is deleted, so the
+    session-scoped lake is as other tests expect it."""
+    seeded = current_snapshot_id(spark, config, "lake.candidates")
+    event = features_event("23:59", seeded, run_id=FIXTURE_RUN, started_at=PROBE_STARTED_AT)
+    append_rows(frame("lake.run_manifest", [event]), config, "lake.run_manifest")
+    late = {"candidate_id": "late-candidate", "is_deleted": False}
+    append_rows(frame("lake.candidates", [late]), config, "lake.candidates")
+    try:
+        yield seeded
+    finally:
+        candidates = table_name(config, "lake.candidates")
+        spark.sql(
+            f"CALL {config['catalog']['name']}.system.rollback_to_snapshot("  # noqa: S608 - names from config
+            f"table => '{candidates.split('.', 1)[1]}', snapshot_id => {int(seeded)})"
+        )
+        spark.sql(
+            f"DELETE FROM {table_name(config, 'lake.run_manifest')} "  # noqa: S608 - names from config
+            f"WHERE run_id = '{FIXTURE_RUN}' AND stage = 'features' "
+            f"AND started_at = TIMESTAMP '{PROBE_STARTED_AT}'"
+        )
+
+
+def test_pool_is_read_at_the_features_events_candidates_snapshot(
+    analyzed, spark, config, features_event_at_seed
+):
+    seeded = features_event_at_seed
+    pool_at_seed = (
+        read_table(spark, config, "lake.candidates", snapshot_id=seeded)
+        .where(~sf.col("is_deleted"))
+        .count()
+    )
+    pool_now = read_table(spark, config, "lake.candidates").where(~sf.col("is_deleted")).count()
+    assert pool_now == pool_at_seed + 1
+    outcome = analyzed(min_group_size=1)
+    row = run_row(config)
+    assert outcome.pool_candidates == pool_at_seed
+    assert (row["candidates_snapshot_id"], row["candidates_snapshot_source"]) == (
+        seeded,
+        "features_event",
+    )
 
 
 def test_arguments_require_a_run_id():

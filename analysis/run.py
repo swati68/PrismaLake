@@ -49,6 +49,7 @@ _UTC_TEXT = "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX"
 CANDIDATES_FROM_FEATURES_EVENT = "features_event"
 CANDIDATES_FROM_CURRENT = "current"
 SYNTHETIC_MODEL_PREFIX = "synthetic-"
+FIXTURE_RUN_PREFIX = "fixture-"
 
 
 @dataclass(frozen=True)
@@ -214,7 +215,7 @@ def compute_results(
                 "edges_source": edges_source,
                 "pool_candidates": pool_candidates,
                 "slots_outside_pool": count_slots_outside_pool(matches, pool),
-                "is_synthetic": is_synthetic(int(config["scale"]["factor"]), versions),
+                "is_synthetic": is_synthetic(int(config["scale"]["factor"]), versions, run_id),
             }
         ]
     finally:
@@ -241,14 +242,25 @@ def _timestamps_as_utc_text(frame):
 
 
 def model_versions(features) -> list[str]:
-    """The run's distinct feature model versions, sorted; one expected, a handful at most."""
-    return sorted(row[0] for row in features.select("model_version").distinct().collect())
+    """The run's distinct non-null feature model versions, sorted; one expected, a handful at most."""
+    distinct = (
+        features.where(sf.col("model_version").isNotNull()).select("model_version").distinct()
+    )
+    return sorted(row[0] for row in distinct.collect())
 
 
-def is_synthetic(scale_factor: int, versions: list[str]) -> bool:
-    """A 10x/100x run, or one over synthetic features, is never reported as a finding (ADR 5 D6)."""
-    return scale_factor > 1 or any(
-        version.startswith(SYNTHETIC_MODEL_PREFIX) for version in versions
+def is_synthetic(scale_factor: int, versions: list[str | None], run_id: str) -> bool:
+    """Synthetic unless shown real: never reported as a finding (ADR 5 D6).
+
+    A 10x/100x run, a run without a model version, a run over synthetic-
+    features, or a fixture- run is synthetic.
+    """
+    stated = [version for version in versions if version is not None]
+    return (
+        scale_factor > 1
+        or not stated
+        or any(version.startswith(SYNTHETIC_MODEL_PREFIX) for version in stated)
+        or run_id.startswith(FIXTURE_RUN_PREFIX)
     )
 
 
