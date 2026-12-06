@@ -1,0 +1,231 @@
+"""Analyze one run: Data Humanism measures per proxy group into PostgreSQL (ADR 2, 4, 5).
+
+spark-submit analysis/run.py --config conf/<env>.yaml --run-id <id>
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from pyspark import StorageLevel
+from pyspark.sql import functions as sf
+from pyspark.sql.types import TimestampType
+
+from analysis.core import (
+    count_slots_outside_pool,
+    drop_groups,
+    experience_by_english,
+    information_loss,
+    matcher_shift,
+    score_range_overlap,
+    small_groups,
+    visibility,
+)
+from analysis.proxy_groups import (
+    ProxyEdges,
+    assign_proxy_groups,
+    resolve_profile_length_edges,
+    select_pool,
+    to_long,
+)
+from analysis.results import write_results
+from common.config import load_config
+from common.run_logging import log_run
+from common.spark import create_spark
+from common.tables import current_snapshot_id, read_table
+
+INPUT_TABLES = (
+    "lake.candidates",
+    "lake.jobs",
+    "lake.candidate_features",
+    "lake.matches",
+    "lake.run_manifest",
+)
+_RUN_SCOPED = ("lake.candidate_features", "lake.matches", "lake.run_manifest")
+_UTC_TEXT = "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX"
+
+
+@dataclass(frozen=True)
+class AnalysisOutcome:
+    run_id: str
+    input_snapshot_id: int | None
+    pool_candidates: int
+    rows_written: int
+
+
+def analyze_run(spark, config: dict, run_id: str) -> AnalysisOutcome:
+    """Compute every measure for the run and replace its rows in the analysis tables."""
+    snapshots = {logical: current_snapshot_id(spark, config, logical) for logical in INPUT_TABLES}
+    matches_snapshot = snapshots["lake.matches"]
+    with log_run(spark, config, run_id, "analyze", input_snapshot_id=matches_snapshot) as metrics:
+        inputs = read_inputs(spark, config, run_id, snapshots)
+        metrics.rows_in = inputs["lake.matches"].count()
+        results, pool_candidates = compute_results(config, run_id, inputs, snapshots)
+        metrics.rows_out = write_results(config, run_id, results)
+    return AnalysisOutcome(run_id, matches_snapshot, pool_candidates, metrics.rows_out)
+
+
+def read_inputs(spark, config: dict, run_id: str, snapshots: dict) -> dict:
+    """Each input at its pinned snapshot; run-scoped tables keep only the run's rows."""
+    inputs = {}
+    for logical in INPUT_TABLES:
+        table = read_table(spark, config, logical, snapshot_id=snapshots[logical])
+        if logical in _RUN_SCOPED:
+            table = table.where(sf.col("run_id") == sf.lit(run_id))
+        inputs[logical] = table
+    return inputs
+
+
+def compute_results(config: dict, run_id: str, inputs: dict, snapshots: dict):
+    """All result rows by table, and the pool size. Every collected frame is bounded."""
+    settings = config["analysis"]
+    features = inputs["lake.candidate_features"]
+    matches = inputs["lake.matches"]
+    profile_length_edges, edges_source = resolve_profile_length_edges(
+        settings["profile_length_edges"],
+        features,
+        relative_error=settings["quantile_relative_error"],
+        scale_factor=int(config["scale"]["factor"]),
+    )
+    edges = ProxyEdges(
+        experience=tuple(float(edge) for edge in settings["experience_edges"]),
+        profile_length=profile_length_edges,
+        category_min_share=settings["category_min_share"],
+    )
+    pool = select_pool(inputs["lake.candidates"])
+    grouped = assign_proxy_groups(inputs["lake.candidates"], features, edges).persist(
+        StorageLevel.MEMORY_AND_DISK
+    )
+    long_groups = to_long(grouped).persist(StorageLevel.MEMORY_AND_DISK)
+    try:
+        suppressed = small_groups(long_groups, min_size=settings["min_group_size"])
+        loss_summary, loss_histogram = information_loss(
+            long_groups,
+            features,
+            bin_width=settings["loss_bin_width"],
+            relative_error=settings["quantile_relative_error"],
+        )
+        per_group = {
+            "prismalake.analysis_information_loss": loss_summary,
+            "prismalake.analysis_loss_histogram": loss_histogram,
+            "prismalake.analysis_visibility": visibility(long_groups, matches, inputs["lake.jobs"]),
+            "prismalake.analysis_matcher_shift": matcher_shift(long_groups, matches),
+        }
+        results = {
+            logical: collect_rows(drop_groups(frame, suppressed), run_id)
+            for logical, frame in per_group.items()
+        }
+        results["prismalake.analysis_score_range_overlap"] = collect_rows(
+            score_range_overlap(matches), run_id
+        )
+        results["prismalake.analysis_experience_by_english"] = collect_rows(
+            experience_by_english(grouped, min_size=settings["min_group_size"]), run_id
+        )
+        results["prismalake.analysis_suppressed_groups"] = collect_rows(suppressed, run_id)
+        results["prismalake.analysis_stage_timings"] = collect_rows(
+            inputs["lake.run_manifest"], run_id
+        )
+        pool_candidates = pool.count()
+        results["prismalake.analysis_runs"] = [
+            {
+                "run_id": run_id,
+                "analyzed_at": datetime.now(UTC).isoformat(),
+                **{
+                    f"{logical.removeprefix('lake.')}_snapshot_id": snapshot
+                    for logical, snapshot in snapshots.items()
+                },
+                "model_version": model_version(features),
+                "min_group_size": settings["min_group_size"],
+                "category_min_share": settings["category_min_share"],
+                "loss_bin_width": settings["loss_bin_width"],
+                "quantile_relative_error": settings["quantile_relative_error"],
+                "experience_edges": ", ".join(f"{edge:g}" for edge in edges.experience),
+                **dict(
+                    zip(
+                        (
+                            "profile_length_edge_25",
+                            "profile_length_edge_50",
+                            "profile_length_edge_75",
+                        ),
+                        profile_length_edges,
+                        strict=True,
+                    )
+                ),
+                "edges_source": edges_source,
+                "pool_candidates": pool_candidates,
+                "slots_outside_pool": count_slots_outside_pool(matches, pool),
+                "is_synthetic": is_synthetic(config, run_id),
+            }
+        ]
+    finally:
+        long_groups.unpersist()
+        grouped.unpersist()
+    return results, pool_candidates
+
+
+def collect_rows(frame, run_id: str) -> list[dict]:
+    """Bring a bounded result to the driver as contract rows tagged with the run."""
+    return [{**row.asDict(), "run_id": run_id} for row in _timestamps_as_utc_text(frame).collect()]
+
+
+def _timestamps_as_utc_text(frame):
+    """Format timestamps in Spark, whose session time zone is UTC, not in the driver's zone."""
+    return frame.select(
+        *[
+            sf.date_format(field.name, _UTC_TEXT).alias(field.name)
+            if isinstance(field.dataType, TimestampType)
+            else sf.col(field.name)
+            for field in frame.schema.fields
+        ]
+    )
+
+
+def model_version(features) -> str | None:
+    """The run's embedding model version(s); one value expected, all listed if several."""
+    versions = sorted(row[0] for row in features.select("model_version").distinct().collect())
+    return ", ".join(versions) or None
+
+
+def is_synthetic(config: dict, run_id: str) -> bool:
+    """Fixture runs and 10x/100x runs are synthetic and never reported as findings."""
+    return run_id.startswith("fixture-") or int(config["scale"]["factor"]) > 1
+
+
+def parse_arguments(argv=None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--config", required=True, help="Environment config, e.g. conf/local.yaml")
+    parser.add_argument("--run-id", required=True, type=_non_empty, help="Run to analyze")
+    return parser.parse_args(argv)
+
+
+def main(argv=None) -> None:
+    arguments = parse_arguments(argv)
+    config = load_config(arguments.config)
+    spark = create_spark(config, f"PrismaLake analyze {arguments.run_id}")
+    try:
+        outcome = analyze_run(spark, config, arguments.run_id)
+    finally:
+        spark.stop()
+    print(
+        json.dumps(
+            {
+                "run_id": outcome.run_id,
+                "input_snapshot_id": outcome.input_snapshot_id,
+                "pool_candidates": outcome.pool_candidates,
+                "rows_written": outcome.rows_written,
+            }
+        )
+    )
+
+
+def _non_empty(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError("run_id must not be empty")
+    return value
+
+
+if __name__ == "__main__":
+    main()

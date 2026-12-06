@@ -36,6 +36,197 @@ CREATE TABLE IF NOT EXISTS app.jobs (
     CHECK (experience_required >= 0 AND experience_required > '-Infinity'::float8 AND experience_required < 'Infinity'::float8)
 );
 
+CREATE TABLE IF NOT EXISTS prismalake.analysis_experience_by_english (
+    run_id TEXT NOT NULL,
+    experience TEXT NOT NULL,
+    english_level TEXT NOT NULL,
+    candidates BIGINT NOT NULL,
+    PRIMARY KEY (run_id, experience, english_level),
+    CHECK (length(run_id) >= 1),
+    CHECK (length(experience) >= 1),
+    CHECK (length(english_level) >= 1),
+    CHECK (candidates >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS prismalake.analysis_information_loss (
+    run_id TEXT NOT NULL,
+    proxy TEXT NOT NULL,
+    proxy_group TEXT NOT NULL,
+    candidates BIGINT NOT NULL,
+    missing_features BIGINT NOT NULL,
+    p10 DOUBLE PRECISION,
+    p25 DOUBLE PRECISION,
+    p50 DOUBLE PRECISION,
+    p75 DOUBLE PRECISION,
+    p90 DOUBLE PRECISION,
+    mean DOUBLE PRECISION,
+    PRIMARY KEY (run_id, proxy, proxy_group),
+    CHECK (length(run_id) >= 1),
+    CHECK (proxy IN ('experience', 'category', 'profile_length', 'english_level')),
+    CHECK (length(proxy_group) >= 1),
+    CHECK (candidates >= 0),
+    CHECK (missing_features >= 0),
+    CHECK (p10 >= 0 AND p10 <= 1 AND p10 > '-Infinity'::float8 AND p10 < 'Infinity'::float8),
+    CHECK (p25 >= 0 AND p25 <= 1 AND p25 > '-Infinity'::float8 AND p25 < 'Infinity'::float8),
+    CHECK (p50 >= 0 AND p50 <= 1 AND p50 > '-Infinity'::float8 AND p50 < 'Infinity'::float8),
+    CHECK (p75 >= 0 AND p75 <= 1 AND p75 > '-Infinity'::float8 AND p75 < 'Infinity'::float8),
+    CHECK (p90 >= 0 AND p90 <= 1 AND p90 > '-Infinity'::float8 AND p90 < 'Infinity'::float8),
+    CHECK (mean >= 0 AND mean <= 1 AND mean > '-Infinity'::float8 AND mean < 'Infinity'::float8)
+);
+
+CREATE TABLE IF NOT EXISTS prismalake.analysis_loss_histogram (
+    run_id TEXT NOT NULL,
+    proxy TEXT NOT NULL,
+    proxy_group TEXT NOT NULL,
+    bin_low DOUBLE PRECISION NOT NULL,
+    candidates BIGINT NOT NULL,
+    PRIMARY KEY (run_id, proxy, proxy_group, bin_low),
+    CHECK (length(run_id) >= 1),
+    CHECK (proxy IN ('experience', 'category', 'profile_length', 'english_level')),
+    CHECK (length(proxy_group) >= 1),
+    CHECK (bin_low >= 0 AND bin_low <= 1 AND bin_low > '-Infinity'::float8 AND bin_low < 'Infinity'::float8),
+    CHECK (candidates >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS prismalake.analysis_matcher_shift (
+    run_id TEXT NOT NULL,
+    proxy TEXT NOT NULL,
+    proxy_group TEXT NOT NULL,
+    pool_candidates BIGINT NOT NULL,
+    in_both BIGINT NOT NULL,
+    semantic_only BIGINT NOT NULL,
+    keyword_only BIGINT NOT NULL,
+    in_neither BIGINT NOT NULL,
+    PRIMARY KEY (run_id, proxy, proxy_group),
+    CHECK (length(run_id) >= 1),
+    CHECK (proxy IN ('experience', 'category', 'profile_length', 'english_level')),
+    CHECK (length(proxy_group) >= 1),
+    CHECK (pool_candidates >= 0),
+    CHECK (in_both >= 0),
+    CHECK (semantic_only >= 0),
+    CHECK (keyword_only >= 0),
+    CHECK (in_neither >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS prismalake.analysis_runs (
+    run_id TEXT NOT NULL,
+    analyzed_at TIMESTAMPTZ NOT NULL,
+    candidates_snapshot_id BIGINT,
+    jobs_snapshot_id BIGINT,
+    candidate_features_snapshot_id BIGINT,
+    matches_snapshot_id BIGINT,
+    run_manifest_snapshot_id BIGINT,
+    model_version TEXT,
+    min_group_size INTEGER NOT NULL,
+    category_min_share DOUBLE PRECISION NOT NULL,
+    loss_bin_width DOUBLE PRECISION NOT NULL,
+    quantile_relative_error DOUBLE PRECISION NOT NULL,
+    experience_edges TEXT NOT NULL,
+    profile_length_edge_25 BIGINT NOT NULL,
+    profile_length_edge_50 BIGINT NOT NULL,
+    profile_length_edge_75 BIGINT NOT NULL,
+    edges_source TEXT NOT NULL,
+    pool_candidates BIGINT NOT NULL,
+    slots_outside_pool BIGINT NOT NULL,
+    is_synthetic BOOLEAN NOT NULL,
+    PRIMARY KEY (run_id),
+    CHECK (length(run_id) >= 1),
+    CHECK (candidates_snapshot_id >= 1),
+    CHECK (jobs_snapshot_id >= 1),
+    CHECK (candidate_features_snapshot_id >= 1),
+    CHECK (matches_snapshot_id >= 1),
+    CHECK (run_manifest_snapshot_id >= 1),
+    CHECK (min_group_size >= 1),
+    CHECK (category_min_share >= 0 AND category_min_share <= 1 AND category_min_share > '-Infinity'::float8 AND category_min_share < 'Infinity'::float8),
+    CHECK (loss_bin_width >= 0.001 AND loss_bin_width <= 1 AND loss_bin_width > '-Infinity'::float8 AND loss_bin_width < 'Infinity'::float8),
+    CHECK (quantile_relative_error >= 0.0001 AND quantile_relative_error <= 0.1 AND quantile_relative_error > '-Infinity'::float8 AND quantile_relative_error < 'Infinity'::float8),
+    CHECK (length(experience_edges) >= 1),
+    CHECK (profile_length_edge_25 >= 0),
+    CHECK (profile_length_edge_50 >= 0),
+    CHECK (profile_length_edge_75 >= 0),
+    CHECK (edges_source IN ('config', 'computed')),
+    CHECK (pool_candidates >= 0),
+    CHECK (slots_outside_pool >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS prismalake.analysis_score_range_overlap (
+    run_id TEXT NOT NULL,
+    matcher TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    jobs BIGINT NOT NULL,
+    jobs_with_next BIGINT NOT NULL,
+    overlaps_next BIGINT NOT NULL,
+    overlaps_rank_1 BIGINT NOT NULL,
+    PRIMARY KEY (run_id, matcher, rank),
+    CHECK (length(run_id) >= 1),
+    CHECK (matcher IN ('lsh', 'keyword', 'exact')),
+    CHECK (rank >= 1 AND rank <= 50),
+    CHECK (jobs >= 0),
+    CHECK (jobs_with_next >= 0),
+    CHECK (overlaps_next >= 0),
+    CHECK (overlaps_rank_1 >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS prismalake.analysis_stage_timings (
+    run_id TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    matcher TEXT,
+    started_at TIMESTAMPTZ NOT NULL,
+    finished_at TIMESTAMPTZ NOT NULL,
+    input_snapshot_id BIGINT,
+    rows_in BIGINT NOT NULL,
+    rows_out BIGINT NOT NULL,
+    num_executors INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    PRIMARY KEY (run_id, stage, started_at),
+    CHECK (length(run_id) >= 1),
+    CHECK (stage IN ('ingest', 'features', 'match', 'publish', 'analyze')),
+    CHECK (matcher IN ('lsh', 'keyword', 'exact')),
+    CHECK (input_snapshot_id >= 1),
+    CHECK (rows_in >= 0),
+    CHECK (rows_out >= 0),
+    CHECK (num_executors >= 1),
+    CHECK (status IN ('SUCCEEDED', 'FAILED'))
+);
+
+CREATE TABLE IF NOT EXISTS prismalake.analysis_suppressed_groups (
+    run_id TEXT NOT NULL,
+    proxy TEXT NOT NULL,
+    proxy_group TEXT NOT NULL,
+    pool_candidates BIGINT NOT NULL,
+    PRIMARY KEY (run_id, proxy, proxy_group),
+    CHECK (length(run_id) >= 1),
+    CHECK (proxy IN ('experience', 'category', 'profile_length', 'english_level')),
+    CHECK (length(proxy_group) >= 1),
+    CHECK (pool_candidates >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS prismalake.analysis_visibility (
+    run_id TEXT NOT NULL,
+    matcher TEXT NOT NULL,
+    proxy TEXT NOT NULL,
+    proxy_group TEXT NOT NULL,
+    pool_candidates BIGINT NOT NULL,
+    pool_share DOUBLE PRECISION NOT NULL,
+    slots BIGINT NOT NULL,
+    slot_share DOUBLE PRECISION,
+    visibility_ratio DOUBLE PRECISION,
+    job_share DOUBLE PRECISION,
+    visibility_ratio_vs_jobs DOUBLE PRECISION,
+    PRIMARY KEY (run_id, matcher, proxy, proxy_group),
+    CHECK (length(run_id) >= 1),
+    CHECK (matcher IN ('lsh', 'keyword', 'exact')),
+    CHECK (proxy IN ('experience', 'category', 'profile_length', 'english_level')),
+    CHECK (length(proxy_group) >= 1),
+    CHECK (pool_candidates >= 0),
+    CHECK (pool_share >= 0 AND pool_share <= 1 AND pool_share > '-Infinity'::float8 AND pool_share < 'Infinity'::float8),
+    CHECK (slots >= 0),
+    CHECK (slot_share >= 0 AND slot_share <= 1 AND slot_share > '-Infinity'::float8 AND slot_share < 'Infinity'::float8),
+    CHECK (visibility_ratio >= 0 AND visibility_ratio > '-Infinity'::float8 AND visibility_ratio < 'Infinity'::float8),
+    CHECK (job_share >= 0 AND job_share <= 1 AND job_share > '-Infinity'::float8 AND job_share < 'Infinity'::float8),
+    CHECK (visibility_ratio_vs_jobs >= 0 AND visibility_ratio_vs_jobs > '-Infinity'::float8 AND visibility_ratio_vs_jobs < 'Infinity'::float8)
+);
+
 CREATE TABLE IF NOT EXISTS prismalake.matches (
     run_id TEXT NOT NULL,
     job_id TEXT NOT NULL,

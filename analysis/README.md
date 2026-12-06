@@ -1,0 +1,75 @@
+# Analysis
+
+Computes the PLAN §10 Data Humanism measures for one run, per proxy group, and
+writes them to the analysis tables in PostgreSQL. The rules come from
+[ADR 4: Proxy groups](../docs/decisions/0004-proxy-groups.md) and
+[ADR 5: Analysis outputs](../docs/decisions/0005-analysis-outputs.md); the
+reasoning is in [How analysis works](../docs/how-analysis-works.md).
+
+## Run
+
+```sh
+spark-submit analysis/run.py --config conf/<env>.yaml --run-id <id>
+```
+
+Locally, inside the `spark` container, pass the jars as for publish until PR #29
+merges:
+
+```sh
+docker compose exec -T spark spark-submit \
+  --jars /opt/prismalake/jars/iceberg-spark-runtime-3.5_2.12-1.8.1.jar,/opt/prismalake/jars/postgresql-42.7.5.jar \
+  analysis/run.py --config conf/local.yaml --run-id fixture-v1
+```
+
+It prints one JSON line: `run_id`, `input_snapshot_id` (the `lake.matches`
+snapshot), `pool_candidates` and `rows_written`, and appends one `analyze`
+event to `lake.run_manifest`. A rerun replaces the run's rows in every
+analysis table in one transaction.
+
+## What it reads and writes
+
+Reads `lake.candidates`, `lake.jobs`, `lake.candidate_features`,
+`lake.matches` and `lake.run_manifest`, each at its current snapshot; features,
+matches and manifest events are limited to the run.
+
+| Table | One row per |
+| --- | --- |
+| `prismalake.analysis_runs` | run: snapshots, settings, profile-length edges and their source, `is_synthetic` |
+| `prismalake.analysis_information_loss` | proxy group: `unmapped_text_ratio` quantiles and mean |
+| `prismalake.analysis_loss_histogram` | proxy group and ratio bin |
+| `prismalake.analysis_visibility` | matcher and proxy group: pool share, slot share, visibility; job share for categories |
+| `prismalake.analysis_matcher_shift` | proxy group: candidates in some top 50 with `lsh` only, `keyword` only, both, neither |
+| `prismalake.analysis_score_range_overlap` | matcher and rank |
+| `prismalake.analysis_experience_by_english` | experience group and English level (empty if any cell is under the minimum) |
+| `prismalake.analysis_suppressed_groups` | proxy group hidden because it has fewer than `min_group_size` candidates |
+| `prismalake.analysis_stage_timings` | the run's `lake.run_manifest` events (B2) |
+
+No table holds candidate or job IDs or source text. Download one as CSV with
+any PostgreSQL client, for example:
+
+```sh
+docker compose exec -T postgres psql -U postgres -d prismalake \
+  -c "\copy (SELECT * FROM prismalake.analysis_visibility WHERE run_id = 'fixture-v1') TO STDOUT WITH CSV HEADER"
+```
+
+## Settings
+
+`analysis:` in `conf/base.yaml`: `min_group_size`, `category_min_share`,
+`experience_edges`, `profile_length_edges`, `quantile_relative_error`,
+`loss_bin_width`. Leave `profile_length_edges` null until the 1x run, then copy
+the edges it records in `prismalake.analysis_runs`; a 10x or 100x run without
+them fails (ADR 4 D5).
+
+## Scaling
+
+Every measure is a Spark aggregation on the executors. The shuffles are the
+joins of matches and features with the proxy groups, one grouping of matches by
+candidate for the matcher shift, and one window per job (at most 50 rows) for
+score-range overlap. Only bounded rows reach the driver: one per proxy group,
+matcher or rank, plus a few counts.
+
+## Tests
+
+```sh
+docker compose exec -T spark pl-python -m pytest analysis/tests -p no:cacheprovider
+```

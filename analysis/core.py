@@ -126,10 +126,10 @@ def matcher_shift(long_groups, matches, *, semantic=SEMANTIC_MATCHER, keyword=KE
         .groupBy(*_GROUP_KEYS)
         .agg(
             sf.count(sf.lit(1)).alias("pool_candidates"),
-            sf.count_if(is_semantic & is_keyword).alias("both"),
+            sf.count_if(is_semantic & is_keyword).alias("in_both"),
             sf.count_if(is_semantic & ~is_keyword).alias("semantic_only"),
             sf.count_if(~is_semantic & is_keyword).alias("keyword_only"),
-            sf.count_if(~is_semantic & ~is_keyword).alias("neither"),
+            sf.count_if(~is_semantic & ~is_keyword).alias("in_neither"),
         )
     )
 

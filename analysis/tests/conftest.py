@@ -1,11 +1,16 @@
 """Analysis test fixtures: a local Spark session and small contract-shaped DataFrames."""
 
 import pytest
+from psycopg import sql
 
-from common.config import ROOT, load_config
+from analysis.results import ANALYSIS_TABLES
+from common.config import ROOT, Config, load_config, table_name
 from common.contracts import spark_rows, spark_schema
+from common.jdbc import connect
 from common.spark import create_spark
 from common.tables import initialize_lake
+from scripts.load_fixtures import seed_lake, seed_postgres
+from scripts.validate_fixtures import validate_fixtures
 
 
 @pytest.fixture(scope="session")
@@ -76,3 +81,47 @@ def frame(spark):
         return spark.createDataFrame(spark_rows(table, full_rows), spark_schema(table))
 
     return build
+
+
+@pytest.fixture(scope="session")
+def fixture_lake(config, spark):
+    """Seed the fixture rows into PostgreSQL (with the generated DDL) and the lake."""
+    data = validate_fixtures()
+    seed_postgres(config, data)
+    seed_lake(spark, config, data)
+    return data
+
+
+def with_analysis(config, **settings) -> Config:
+    """A copy of config with some analysis settings replaced."""
+    return Config({**config, "analysis": {**config["analysis"], **settings}})
+
+
+@pytest.fixture
+def clean_results(config, fixture_lake):
+    """Remove the given runs' analysis rows after the test."""
+    run_ids: list[str] = []
+    yield run_ids
+    if run_ids:
+        delete_results(config, run_ids)
+
+
+def delete_results(config, run_ids: list[str]) -> None:
+    with connect(config, "serving") as connection:
+        for logical in ANALYSIS_TABLES:
+            connection.execute(
+                sql.SQL("DELETE FROM {} WHERE run_id = ANY(%s)").format(
+                    sql.Identifier(*table_name(config, logical).split("."))
+                ),
+                (run_ids,),
+            )
+
+
+def count_rows(config, logical: str, run_id: str) -> int:
+    with connect(config, "serving") as connection:
+        return connection.execute(
+            sql.SQL("SELECT count(*) FROM {} WHERE run_id = %s").format(
+                sql.Identifier(*table_name(config, logical).split("."))
+            ),
+            (run_id,),
+        ).fetchone()[0]

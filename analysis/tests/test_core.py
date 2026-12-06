@@ -153,7 +153,7 @@ def test_candidate_in_no_top_50_is_neither(frame, long_groups):
     groups = long_groups([("a", "experience", "junior"), ("b", "experience", "junior")])
     matches = slots(frame, [("lsh", "j1", "a"), ("keyword", "j1", "a")])
     (row,) = matcher_shift(groups, matches).collect()
-    assert (row["pool_candidates"], row["both"], row["neither"]) == (2, 1, 1)
+    assert (row["pool_candidates"], row["in_both"], row["in_neither"]) == (2, 1, 1)
 
 
 def test_semantic_only_and_keyword_only_counts(frame, long_groups):
@@ -163,7 +163,12 @@ def test_semantic_only_and_keyword_only_counts(frame, long_groups):
         [("lsh", "j1", "a"), ("lsh", "j2", "a"), ("keyword", "j1", "b"), ("exact", "j1", "c")],
     )
     (row,) = matcher_shift(groups, matches).collect()
-    assert (row["semantic_only"], row["keyword_only"], row["both"], row["neither"]) == (1, 1, 0, 1)
+    assert (row["semantic_only"], row["keyword_only"], row["in_both"], row["in_neither"]) == (
+        1,
+        1,
+        0,
+        1,
+    )
 
 
 def test_missing_keyword_matcher_raises(frame, long_groups):

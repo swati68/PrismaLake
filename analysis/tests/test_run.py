@@ -1,0 +1,125 @@
+"""The analyze entry point on the seeded fixture lake."""
+
+import pytest
+from conftest import count_rows, with_analysis
+from pyspark.sql import functions as sf
+
+from analysis.proxy_groups import MissingEdgesError
+from analysis.results import ANALYSIS_TABLES
+from analysis.run import analyze_run, parse_arguments
+from common.config import Config
+from common.contracts import schema
+from common.jdbc import connect
+from common.tables import read_table
+
+FIXTURE_RUN = "fixture-v1"
+IDENTIFYING_COLUMNS = {"candidate_id", "job_id", "id", "resume_text", "title", "skills_text"}
+
+
+@pytest.fixture
+def analyzed(spark, config, fixture_lake, clean_results):
+    clean_results.append(FIXTURE_RUN)
+
+    def run(**settings):
+        return analyze_run(spark, with_analysis(config, **settings), FIXTURE_RUN)
+
+    return run
+
+
+def run_row(config) -> dict:
+    with connect(config, "serving") as connection:
+        cursor = connection.execute(
+            "SELECT * FROM prismalake.analysis_runs WHERE run_id = %s", (FIXTURE_RUN,)
+        )
+        names = [column.name for column in cursor.description]
+        return dict(zip(names, cursor.fetchone(), strict=True))
+
+
+def test_analyze_writes_every_result_table(analyzed, config):
+    outcome = analyzed(min_group_size=1)
+    assert outcome.rows_written > 0
+    assert outcome.pool_candidates > 0
+    for logical in ANALYSIS_TABLES:
+        # Nothing is suppressed at size 1; the fixture's manifest events are not loaded.
+        if logical not in {
+            "prismalake.analysis_stage_timings",
+            "prismalake.analysis_suppressed_groups",
+        }:
+            assert count_rows(config, logical, FIXTURE_RUN) > 0, logical
+
+
+def test_default_minimum_hides_small_groups(analyzed, config):
+    analyzed()
+    assert count_rows(config, "prismalake.analysis_suppressed_groups", FIXTURE_RUN) > 0
+    with connect(config, "serving") as connection:
+        smallest = connection.execute(
+            "SELECT min(pool_candidates) FROM prismalake.analysis_visibility WHERE run_id = %s",
+            (FIXTURE_RUN,),
+        ).fetchone()[0]
+    assert smallest >= 20
+
+
+def test_results_hold_no_ids_or_text():
+    for logical in ANALYSIS_TABLES:
+        assert not IDENTIFYING_COLUMNS & set(schema(logical)["properties"]), logical
+
+
+def test_manifest_gets_one_analyze_event_with_matches_snapshot(analyzed, spark, config):
+    outcome = analyzed(min_group_size=1)
+    events = (
+        read_table(spark, config, "lake.run_manifest")
+        .where((sf.col("run_id") == FIXTURE_RUN) & (sf.col("stage") == "analyze"))
+        .orderBy(sf.col("started_at").desc())
+        .collect()
+    )
+    assert events[0]["status"] == "SUCCEEDED"
+    assert events[0]["input_snapshot_id"] == outcome.input_snapshot_id
+    assert events[0]["rows_out"] == outcome.rows_written
+    assert run_row(config)["matches_snapshot_id"] == outcome.input_snapshot_id
+
+
+def test_scale_run_without_profile_length_edges_fails(spark, config, fixture_lake):
+    scaled = Config({**with_analysis(config, profile_length_edges=None), "scale": {"factor": 10}})
+    with pytest.raises(MissingEdgesError):
+        analyze_run(spark, scaled, FIXTURE_RUN)
+
+
+def test_computed_edges_are_recorded_with_source_computed(analyzed, config):
+    analyzed(min_group_size=1, profile_length_edges=None)
+    row = run_row(config)
+    assert row["edges_source"] == "computed"
+    edges = [row[f"profile_length_edge_{q}"] for q in (25, 50, 75)]
+    assert edges == sorted(edges)
+
+
+def test_configured_edges_are_recorded_with_source_config(analyzed, config):
+    analyzed(min_group_size=1, profile_length_edges=[100, 200, 300])
+    row = run_row(config)
+    assert (row["edges_source"], row["profile_length_edge_50"]) == ("config", 200)
+
+
+def test_fixture_run_is_marked_synthetic(analyzed, config):
+    analyzed(min_group_size=1)
+    assert run_row(config)["is_synthetic"] is True
+
+
+def test_rerun_replaces_the_results(analyzed, config):
+    analyzed(min_group_size=1)
+    first = count_rows(config, "prismalake.analysis_visibility", FIXTURE_RUN)
+    analyzed(min_group_size=1)
+    assert count_rows(config, "prismalake.analysis_visibility", FIXTURE_RUN) == first
+
+
+def test_stage_timings_copy_the_runs_manifest_events(analyzed, spark, config):
+    analyzed(min_group_size=1)
+    events = (
+        read_table(spark, config, "lake.run_manifest")
+        .where((sf.col("run_id") == FIXTURE_RUN) & (sf.col("stage") != "analyze"))
+        .count()
+    )
+    assert count_rows(config, "prismalake.analysis_stage_timings", FIXTURE_RUN) >= events
+
+
+def test_arguments_require_a_run_id():
+    with pytest.raises(SystemExit):
+        parse_arguments(["--config", "conf/local.yaml", "--run-id", " "])

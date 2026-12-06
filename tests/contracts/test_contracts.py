@@ -18,7 +18,7 @@ def test_official_schema_files_and_generated_sql_are_consistent():
         assert set(definition["x-primary-key"]) <= set(definition["properties"])
     for filename, content in render().items():
         assert (ROOT / "contracts" / filename).read_text() == content
-    assert len(list(SCHEMAS.glob("*.json"))) == 11
+    assert len(list(SCHEMAS.glob("*.json"))) == 20
 
 
 def test_deterministic_fixture_contents_and_cross_table_relations():

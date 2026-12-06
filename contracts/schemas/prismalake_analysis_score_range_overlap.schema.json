@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/prismalake.analysis_score_range_overlap",
+  "title": "prismalake.analysis_score_range_overlap",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "matcher": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "lsh",
+        "keyword",
+        "exact"
+      ]
+    },
+    "rank": {
+      "type": "integer",
+      "x-spark-type": "INT",
+      "minimum": 1,
+      "maximum": 50
+    },
+    "jobs": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "jobs_with_next": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "overlaps_next": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "overlaps_rank_1": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "run_id",
+    "matcher",
+    "rank",
+    "jobs",
+    "jobs_with_next",
+    "overlaps_next",
+    "overlaps_rank_1"
+  ],
+  "x-primary-key": [
+    "run_id",
+    "matcher",
+    "rank"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}

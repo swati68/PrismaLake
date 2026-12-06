@@ -16,6 +16,15 @@ tables:
   prismalake.matches: prismalake.matches
   prismalake.published_runs: prismalake.published_runs
   prismalake.latest_matches: prismalake.latest_matches
+  prismalake.analysis_runs: prismalake.analysis_runs
+  prismalake.analysis_information_loss: prismalake.analysis_information_loss
+  prismalake.analysis_loss_histogram: prismalake.analysis_loss_histogram
+  prismalake.analysis_visibility: prismalake.analysis_visibility
+  prismalake.analysis_matcher_shift: prismalake.analysis_matcher_shift
+  prismalake.analysis_score_range_overlap: prismalake.analysis_score_range_overlap
+  prismalake.analysis_experience_by_english: prismalake.analysis_experience_by_english
+  prismalake.analysis_suppressed_groups: prismalake.analysis_suppressed_groups
+  prismalake.analysis_stage_timings: prismalake.analysis_stage_timings
 ingestion:
   lookback_seconds: 300
   safety_lag_seconds: 60
