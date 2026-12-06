@@ -132,9 +132,11 @@ def compute_results(
     settings = config["analysis"]
     features = inputs["lake.candidate_features"]
     matches = inputs["lake.matches"]
+    pool = select_pool(inputs["lake.candidates"])
     profile_length_edges, edges_source = resolve_profile_length_edges(
         settings["profile_length_edges"],
         features,
+        pool,
         relative_error=settings["quantile_relative_error"],
         scale_factor=int(config["scale"]["factor"]),
     )
@@ -143,7 +145,6 @@ def compute_results(
         profile_length=profile_length_edges,
         category_min_share=settings["category_min_share"],
     )
-    pool = select_pool(inputs["lake.candidates"])
     grouped = assign_proxy_groups(inputs["lake.candidates"], features, edges).persist(
         StorageLevel.MEMORY_AND_DISK
     )

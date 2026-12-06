@@ -44,23 +44,29 @@ def select_pool(candidates):
     return candidates.where(~sf.col("is_deleted"))
 
 
-def compute_profile_length_edges(features, relative_error: float) -> tuple[int, int, int]:
-    """Quartiles of text_length with Spark's mergeable quantile summaries; three numbers reach the driver."""
-    edges = features.approxQuantile("text_length", list(_QUARTILES), relative_error)
+def compute_profile_length_edges(features, pool, relative_error: float) -> tuple[int, int, int]:
+    """Quartiles of the pool's text_length (ADR 4 D5), from Spark's mergeable quantile summaries.
+
+    Deleted candidates' feature rows are left out by a semi join on the pool's
+    IDs. Three numbers reach the driver.
+    """
+    pool_ids = pool.select(sf.col("candidate_id").alias("id"))
+    pool_features = features.join(pool_ids, "id", "left_semi")
+    edges = pool_features.approxQuantile("text_length", list(_QUARTILES), relative_error)
     if len(edges) != len(_QUARTILES):
         raise ValueError("Cannot compute profile-length edges: no text_length values")
     return tuple(int(edge) for edge in edges)
 
 
 def resolve_profile_length_edges(
-    configured, features, *, relative_error: float, scale_factor: int
+    configured, features, pool, *, relative_error: float, scale_factor: int
 ) -> tuple[tuple[int, int, int], str]:
     """Use the stored 1x edges; compute them only for a 1x run without them (ADR 4 D5)."""
     if configured is not None:
         return _validated_edges(configured), EDGES_FROM_CONFIG
     if scale_factor > 1:
         raise MissingEdgesError(scale_factor)
-    return compute_profile_length_edges(features, relative_error), EDGES_COMPUTED
+    return compute_profile_length_edges(features, pool, relative_error), EDGES_COMPUTED
 
 
 def assign_proxy_groups(candidates, features, edges: ProxyEdges):
