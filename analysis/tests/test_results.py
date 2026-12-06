@@ -2,7 +2,6 @@
 
 import psycopg
 import pytest
-from conftest import count_rows
 from jsonschema import ValidationError
 
 import analysis.results as results_module
@@ -106,30 +105,30 @@ def sample_results(run_id: str, groups: tuple[str, ...] = ("junior",)) -> dict[s
     }
 
 
-def test_write_results_inserts_every_table(config, clean_results):
+def test_write_results_inserts_every_table(config, clean_results, count_rows):
     clean_results.append("test-analysis-a")
     written = write_results(config, "test-analysis-a", sample_results("test-analysis-a"))
     assert written == 8
-    assert count_rows(config, "prismalake.analysis_stage_timings", "test-analysis-a") == 1
+    assert count_rows("prismalake.analysis_stage_timings", "test-analysis-a") == 1
 
 
-def test_rerun_replaces_only_that_runs_rows(config, clean_results):
+def test_rerun_replaces_only_that_runs_rows(config, clean_results, count_rows):
     clean_results.extend(["test-analysis-a", "test-analysis-b"])
     write_results(config, "test-analysis-a", sample_results("test-analysis-a", ("x", "y")))
     write_results(config, "test-analysis-b", sample_results("test-analysis-b", ("x", "y")))
     write_results(config, "test-analysis-a", sample_results("test-analysis-a", ("x",)))
-    assert count_rows(config, "prismalake.analysis_visibility", "test-analysis-a") == 1
-    assert count_rows(config, "prismalake.analysis_visibility", "test-analysis-b") == 2
+    assert count_rows("prismalake.analysis_visibility", "test-analysis-a") == 1
+    assert count_rows("prismalake.analysis_visibility", "test-analysis-b") == 2
 
 
-def test_failed_write_keeps_previous_rows(config, clean_results):
+def test_failed_write_keeps_previous_rows(config, clean_results, count_rows):
     clean_results.append("test-analysis-a")
     write_results(config, "test-analysis-a", sample_results("test-analysis-a", ("x", "y")))
     broken = sample_results("test-analysis-a", ("x",))
     broken["prismalake.analysis_visibility"][0]["visibility_ratio"] = -1.0
     with pytest.raises(ValidationError):
         write_results(config, "test-analysis-a", broken)
-    assert count_rows(config, "prismalake.analysis_visibility", "test-analysis-a") == 2
+    assert count_rows("prismalake.analysis_visibility", "test-analysis-a") == 2
 
 
 def test_rows_of_another_run_are_rejected(config):
@@ -150,7 +149,7 @@ def test_every_table_is_written():
     assert set(sample_results("r")) == set(ANALYSIS_TABLES)
 
 
-def test_failure_midway_rolls_back_the_whole_run(config, clean_results, monkeypatch):
+def test_failure_midway_rolls_back_the_whole_run(config, clean_results, count_rows, monkeypatch):
     clean_results.append("test-analysis-a")
     write_results(config, "test-analysis-a", sample_results("test-analysis-a", ("x", "y")))
     insert_rows = results_module._insert_rows
@@ -163,5 +162,5 @@ def test_failure_midway_rolls_back_the_whole_run(config, clean_results, monkeypa
     monkeypatch.setattr(results_module, "_insert_rows", fail_on_visibility)
     with pytest.raises(psycopg.errors.DivisionByZero):
         write_results(config, "test-analysis-a", sample_results("test-analysis-a", ("x",)))
-    assert count_rows(config, "prismalake.analysis_information_loss", "test-analysis-a") == 2
-    assert count_rows(config, "prismalake.analysis_visibility", "test-analysis-a") == 2
+    assert count_rows("prismalake.analysis_information_loss", "test-analysis-a") == 2
+    assert count_rows("prismalake.analysis_visibility", "test-analysis-a") == 2

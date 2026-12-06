@@ -103,9 +103,14 @@ def fixture_lake(config, spark):
     return data
 
 
-def with_analysis(config, **settings) -> Config:
-    """A copy of config with some analysis settings replaced."""
-    return Config({**config, "analysis": {**config["analysis"], **settings}})
+@pytest.fixture
+def with_analysis(config):
+    """Build a copy of config with some analysis settings replaced."""
+
+    def build(**settings) -> Config:
+        return Config({**config, "analysis": {**config["analysis"], **settings}})
+
+    return build
 
 
 @pytest.fixture
@@ -128,11 +133,17 @@ def delete_results(config, run_ids: list[str]) -> None:
             )
 
 
-def count_rows(config, logical: str, run_id: str) -> int:
-    with connect(config, "serving") as connection:
-        return connection.execute(
-            sql.SQL("SELECT count(*) FROM {} WHERE run_id = %s").format(
-                sql.Identifier(*table_name(config, logical).split("."))
-            ),
-            (run_id,),
-        ).fetchone()[0]
+@pytest.fixture
+def count_rows(config):
+    """Count one run's rows in an analysis table."""
+
+    def count(logical: str, run_id: str) -> int:
+        with connect(config, "serving") as connection:
+            return connection.execute(
+                sql.SQL("SELECT count(*) FROM {} WHERE run_id = %s").format(
+                    sql.Identifier(*table_name(config, logical).split("."))
+                ),
+                (run_id,),
+            ).fetchone()[0]
+
+    return count

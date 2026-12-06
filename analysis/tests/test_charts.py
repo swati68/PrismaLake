@@ -103,11 +103,11 @@ def test_unknown_run_id_names_the_run(config, fixture_lake):
         read_results(config, "no-such-run")
 
 
-def test_fixture_run_renders_from_postgresql(spark, config, fixture_lake, clean_results, tmp_path):
-    from conftest import with_analysis
-
+def test_fixture_run_renders_from_postgresql(
+    spark, config, fixture_lake, clean_results, with_analysis, tmp_path
+):
     clean_results.append("fixture-v1")
-    analyze_run(spark, with_analysis(config, min_group_size=1), "fixture-v1")
+    analyze_run(spark, with_analysis(min_group_size=1), "fixture-v1")
     paths = render_all(read_results(config, "fixture-v1"), tmp_path)
     assert len(paths) == 2 * len(FIGURES)
 
