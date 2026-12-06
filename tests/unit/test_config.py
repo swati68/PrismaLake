@@ -28,7 +28,7 @@ def test_local_and_scale_overlay():
     assert config["scale"] == {"factor": 10, "synthetic_direct_to_lake": True}
     assert table_name(config, "lake.matches") == "prismalake.lake.matches"
     assert table_name(config, "app.jobs") == "app.jobs"
-    assert redacted(config)["postgres"]["source"]["password"] == "<redacted>"
+    assert redacted(config)["postgres"]["source"]["password"] == "<redacted>"  # noqa: S105 - redaction marker, not a secret
     assert "unit-test-only" not in repr(config)
 
 
@@ -76,3 +76,9 @@ def test_remote_tls_cannot_be_disabled():
             ROOT / "conf/dataproc.yaml",
             environ={**REMOTE_ENV, "REMOTE_POSTGRES_SSLMODE": "disable"},
         )
+
+
+def test_non_mapping_config_rejected(tmp_path):
+    (tmp_path / "list.yaml").write_text("- local\n")
+    with pytest.raises(TypeError, match="mapping"):
+        load_config(tmp_path / "list.yaml")

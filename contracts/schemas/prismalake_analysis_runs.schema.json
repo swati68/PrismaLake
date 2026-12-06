@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/prismalake.analysis_runs",
+  "title": "prismalake.analysis_runs",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "analyzed_at": {
+      "type": "string",
+      "x-spark-type": "TIMESTAMP",
+      "format": "date-time"
+    },
+    "candidates_snapshot_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-spark-type": "BIGINT",
+      "minimum": 1
+    },
+    "candidates_snapshot_source": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "features_event",
+        "current"
+      ]
+    },
+    "jobs_snapshot_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-spark-type": "BIGINT",
+      "minimum": 1
+    },
+    "candidate_features_snapshot_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-spark-type": "BIGINT",
+      "minimum": 1
+    },
+    "matches_snapshot_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-spark-type": "BIGINT",
+      "minimum": 1
+    },
+    "run_manifest_snapshot_id": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-spark-type": "BIGINT",
+      "minimum": 1
+    },
+    "model_version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-spark-type": "STRING"
+    },
+    "min_group_size": {
+      "type": "integer",
+      "x-spark-type": "INT",
+      "minimum": 1
+    },
+    "category_min_share": {
+      "type": "number",
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "loss_bin_width": {
+      "type": "number",
+      "x-spark-type": "DOUBLE",
+      "minimum": 0.001,
+      "maximum": 1
+    },
+    "quantile_relative_error": {
+      "type": "number",
+      "x-spark-type": "DOUBLE",
+      "minimum": 0.0001,
+      "maximum": 0.1
+    },
+    "experience_edges": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "profile_length_edge_25": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "profile_length_edge_50": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "profile_length_edge_75": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "edges_source": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "config",
+        "computed"
+      ]
+    },
+    "pool_candidates": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "slots_outside_pool": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "is_synthetic": {
+      "type": "boolean",
+      "x-spark-type": "BOOLEAN"
+    }
+  },
+  "required": [
+    "run_id",
+    "analyzed_at",
+    "candidates_snapshot_id",
+    "candidates_snapshot_source",
+    "jobs_snapshot_id",
+    "candidate_features_snapshot_id",
+    "matches_snapshot_id",
+    "run_manifest_snapshot_id",
+    "model_version",
+    "min_group_size",
+    "category_min_share",
+    "loss_bin_width",
+    "quantile_relative_error",
+    "experience_edges",
+    "profile_length_edge_25",
+    "profile_length_edge_50",
+    "profile_length_edge_75",
+    "edges_source",
+    "pool_candidates",
+    "slots_outside_pool",
+    "is_synthetic"
+  ],
+  "x-primary-key": [
+    "run_id"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}

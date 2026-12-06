@@ -19,13 +19,24 @@ packages = ["common"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# Deliberate rule violations that prove each check fires (tests/unit/test_ruff_rules.py).
+extend-exclude = ["tests/lint-cases"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "N", "B", "UP"]
+# The second line holds AGENTS.md's coding guidelines; see
+# docs/decisions/0003-enforce-written-rules.md.
+select = [
+  "E", "F", "W", "I", "N", "B", "UP",
+  "BLE", "S110", "TRY002", "TRY004", "TRY201", "PGH004", "DTZ", "PLW0603",
+  "S105", "S106", "S107", "S608", "C901",
+]
 # The formatter owns line length; E501 would only duplicate it.
 ignore = ["E501"]
 
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
 [tool.pytest.ini_options]
 testpaths = ["tests/unit", "tests/contracts"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers --ignore=tests/lint-cases"
 markers = ["integration: requires the local PostgreSQL and Spark/Iceberg runtime"]

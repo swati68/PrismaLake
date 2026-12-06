@@ -11,7 +11,7 @@ from common.contracts import read_jsonl, validate_rows
 from scripts.generate_fixtures import payload_digest
 
 
-def validate_fixtures() -> dict[str, list[dict]]:
+def validate_fixtures() -> dict[str, list[dict]]:  # noqa: C901 - allow list in tests/unit/test_complexity_allow_list.py
     folder = ROOT / "data/fixtures"
     manifest = json.loads((folder / "manifest.json").read_text())
     data = {}

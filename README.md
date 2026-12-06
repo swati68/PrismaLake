@@ -7,8 +7,9 @@ as ordinary PostgreSQL tables. Talent matching demonstrates scale, information
 loss, uncertainty and whose profiles rankings surface.
 
 **Implemented:** shared contracts, deterministic fixtures, infrastructure helpers,
-local Docker services, tests and CI. **Pending:** ingestion, features/models,
-matching/scoring, publication transactions, analysis and DAG business logic.
+local Docker services, tests and CI, the publish stage (`stages/publish/`) and
+the analyze stage (`analysis/`), both tested on fixtures only. **Pending:**
+ingestion, features/models, matching/scoring, DAG business logic and a real run.
 Fixture outputs are synthetic interface examples, not a completed pipeline.
 
 Read [AGENTS.md](AGENTS.md), [contract decisions](contracts/ASSUMPTIONS.md), the
@@ -100,7 +101,12 @@ docker compose exec -T spark pl-python -m pytest tests/integration -p no:cachepr
 docker compose exec -T airflow-webserver airflow db check
 docker compose exec -T airflow-scheduler airflow jobs check --job-type SchedulerJob --local
 docker compose exec -T spark pl-python -m scripts.pipeline_status
+docker compose exec -T spark pl-python -m ruff check --no-cache .
+docker compose exec -T spark pl-python -m ruff format --check --no-cache .
 ```
+
+The container mounts the repository read-only, so apply formatting on the host
+with the pinned version: `pipx run ruff==0.8.6 format .`.
 
 All services should be healthy; `airflow-init` should exit with code 0. Tests
 exercise PostgreSQL 16, pgvector, role permissions, JDBC, Spark/distributed Arrow,
@@ -110,7 +116,7 @@ live scheduler. Unit/contracts check configuration, schemas, determinism, UTC,
 watermarks, embeddings and ranking invariants.
 
 Fixtures provide 200 candidates, 50 jobs, raw and feature examples, 675 lake
-matches across three strategies and 225 LSH serving rows under `run_id='fixture-v1'`.
+matches across three matchers and 225 LSH serving rows under `run_id='fixture-v1'`.
 They include empty/missing fields, 10 deleted candidates and 5 deleted jobs.
 One-hot vectors, fixed scores and the example manifest are not model/benchmark
 results; the example manifest event is not seeded. Fixture metadata records hashes
@@ -137,7 +143,7 @@ an owned branch. Onboarding does not authorize starting business-stage logic.
 | Role | Owned paths / responsibilities | Read next |
 | --- | --- | --- |
 | Member 1 — Swati Singh | `common/`, `stages/ingest/`, `orchestration/`, `scripts/`, `infrastructure/`; platform/ingestion, scale tooling, benchmark harness, B1/B2/B3 and shared B5 | [Ingest](stages/ingest/AGENTS.md), [Airflow](orchestration/airflow/AGENTS.md) |
-| Member 2 — Sanjana Chaudhary | `stages/features/`, `stages/match/`; extraction, embeddings, strategies/scoring, B4 | [Features](stages/features/AGENTS.md), [Match](stages/match/AGENTS.md) |
+| Member 2 — Sanjana Chaudhary | `stages/features/`, `stages/match/`; extraction, embeddings, matchers/scoring, B4 | [Features](stages/features/AGENTS.md), [Match](stages/match/AGENTS.md) |
 | Member 3 — Ashley Goluoglu | `stages/publish/`, `analysis/`, report figures/structure; publication, humanist work, B5 with Member 1 | [Publish](stages/publish/AGENTS.md), [Analysis](analysis/AGENTS.md) |
 
 Ashley Goluoglu (Member 3) also planned and architected the project. Each person
@@ -164,13 +170,18 @@ git switch main
 git pull --ff-only origin main
 ```
 
+Human branches are `<name>/<feature>`; agent-created branches default to
+`codex/` (see [AGENTS.md](AGENTS.md)).
+
 Then choose the command for your role (or reuse a suitable existing feature branch):
 
 ```sh
+# Member 1
+git switch -c swati/<feature>
 # Member 2
-git switch -c codex/member-2-features
-# Member 3: use this instead of the Member 2 command
-git switch -c codex/member-3-serving
+git switch -c sanjana/<feature>
+# Member 3
+git switch -c ashley/<feature>
 ```
 
 Before your first commit, verify your own Git author with `git var GIT_AUTHOR_IDENT`;
@@ -192,7 +203,7 @@ Member 3 stages `stages/publish` and `analysis` instead. Coordinate shared edits
 and post-freeze interface changes; update schemas, generated SQL, fixtures, tests
 and consumers together. Report blockers as GitHub Issues. Do not force-push main.
 
-[CI](.github/workflows/ci.yml) runs on every PR and main push: locked unit/contracts,
+[CI](.github/workflows/ci.yml) runs on pull requests and on pushes to main: locked unit/contracts,
 real Docker services, Airflow checks, infrastructure tests and available module
 tests. It explicitly reports missing stages. Once all four real entry points
 exist, it runs them on an isolated clean lake seeded only with source inputs and

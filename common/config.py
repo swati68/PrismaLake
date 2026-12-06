@@ -37,7 +37,7 @@ def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict:
         raise ValueError("Configuration inheritance cycle")
     content = yaml.safe_load(path.read_text())
     if not isinstance(content, dict):
-        raise ValueError("Configuration must be a mapping")
+        raise TypeError("Configuration must be a mapping")
     parent = content.pop("extends", None)
     return merge(_read(path.parent / parent, (*seen, path)), content) if parent else content
 
@@ -70,7 +70,7 @@ def identifier(value: str) -> str:
     return value
 
 
-def load_config(path: str | Path, overlays=(), *, environ=None) -> dict:
+def load_config(path: str | Path, overlays=(), *, environ=None) -> dict:  # noqa: C901 - allow list in tests/unit/test_complexity_allow_list.py
     content = _read(Path(path))
     for overlay in overlays:
         content = merge(content, _read(Path(overlay)))

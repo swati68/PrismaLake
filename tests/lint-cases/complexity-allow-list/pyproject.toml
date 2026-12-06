@@ -1,0 +1,10 @@
+# Deliberately weakened settings for tests/unit/test_complexity_allow_list.py.
+[tool.ruff.lint]
+select = ["E"]
+extend-ignore = ["C90"]
+
+[tool.ruff.lint.extend-per-file-ignores]
+"scripts/*" = ["C"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 20
