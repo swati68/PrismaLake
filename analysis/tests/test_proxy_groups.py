@@ -7,6 +7,7 @@ from analysis.proxy_groups import (
     OTHER,
     PROXIES,
     MissingEdgesError,
+    PoolTooSmallForEdgesError,
     ProxyEdges,
     assign_proxy_groups,
     compute_profile_length_edges,
@@ -135,7 +136,11 @@ def test_compute_profile_length_edges_returns_quartiles(frame):
         "lake.candidate_features",
         [{"id": str(i), "text_length": i} for i in range(1, 101)],
     )
-    assert compute_profile_length_edges(features, pool_of(frame, 100), 0.001) == (25, 50, 75)
+    assert compute_profile_length_edges(features, pool_of(frame, 100), 0.001, min_size=20) == (
+        25,
+        50,
+        75,
+    )
 
 
 def test_deleted_candidates_do_not_move_the_edges(frame):
@@ -143,7 +148,16 @@ def test_deleted_candidates_do_not_move_the_edges(frame):
     rows += [{"id": f"gone{i}", "text_length": 1_000_000} for i in range(50)]
     features = frame("lake.candidate_features", rows)
     pool = pool_of(frame, 100, deleted=tuple(f"gone{i}" for i in range(50)))
-    assert compute_profile_length_edges(features, pool, 0.001) == (25, 50, 75)
+    assert compute_profile_length_edges(features, pool, 0.001, min_size=20) == (25, 50, 75)
+
+
+def test_edges_are_not_computed_from_a_pool_below_the_minimum(frame):
+    """A quartile of fewer than min_size lengths would publish single candidates' lengths."""
+    features = frame(
+        "lake.candidate_features", [{"id": str(i), "text_length": i} for i in range(1, 20)]
+    )
+    with pytest.raises(PoolTooSmallForEdgesError, match="profile_length_edges"):
+        compute_profile_length_edges(features, pool_of(frame, 19), 0.001, min_size=20)
 
 
 def test_configured_edges_win(frame):
@@ -153,6 +167,7 @@ def test_configured_edges_win(frame):
         pool_of(frame, 0),
         relative_error=0.001,
         scale_factor=1,
+        min_size=20,
     )
     assert (edges, source) == ((10, 20, 30), "config")
 
@@ -162,7 +177,12 @@ def test_missing_edges_are_computed_at_1x(frame):
         "lake.candidate_features", [{"id": str(i), "text_length": i} for i in range(1, 101)]
     )
     edges, source = resolve_profile_length_edges(
-        None, features, pool_of(frame, 100), relative_error=0.001, scale_factor=1
+        None,
+        features,
+        pool_of(frame, 100),
+        relative_error=0.001,
+        scale_factor=1,
+        min_size=20,
     )
     assert (edges, source) == ((25, 50, 75), "computed")
 
@@ -175,6 +195,7 @@ def test_scale_run_without_edges_fails(frame):
             pool_of(frame, 0),
             relative_error=0.001,
             scale_factor=10,
+            min_size=20,
         )
 
 

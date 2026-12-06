@@ -142,6 +142,7 @@ def compute_results(
         pool,
         relative_error=settings["quantile_relative_error"],
         scale_factor=int(config["scale"]["factor"]),
+        min_size=settings["min_group_size"],
     )
     edges = ProxyEdges(
         experience=tuple(float(edge) for edge in settings["experience_edges"]),

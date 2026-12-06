@@ -109,6 +109,9 @@ profile-length groups.
   the edges with `approxQuantile`, uses them, and records them in
   `prismalake.analysis_runs` with `edges_source = 'computed'`. Member 3 then
   copies the 1x values into `conf/base.yaml`.
+- The run refuses to compute edges from fewer than `min_group_size`
+  text lengths: each edge is one candidate's length, so a smaller pool would
+  publish single candidates' values (D2.5).
 - Once set in config, every run uses them (`edges_source = 'config'`).
 - A 10x or 100x run (`scale.factor > 1`) without edges in config fails
   before reading data.
