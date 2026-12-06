@@ -29,8 +29,15 @@ analysis table in one transaction.
 ## What it reads and writes
 
 Reads `lake.candidates`, `lake.jobs`, `lake.candidate_features`,
-`lake.matches` and `lake.run_manifest`, each at its current snapshot; features,
-matches and manifest events are limited to the run.
+`lake.matches` and `lake.run_manifest`; features, matches and manifest events
+are limited to the run. `lake.candidates`, the pool (ADR 4 D2.2), is read at
+the snapshot the run's features read: the `input_snapshot_id` of the run's
+latest succeeded `features` event in `lake.run_manifest`. Without such an
+event (the fixture lake, and any run before the features stage exists) it is
+read at its current snapshot, and `analysis_runs.candidates_snapshot_source`
+says `current` instead of `features_event`. `lake.jobs` is always read at its
+current snapshot, because no stage records the jobs snapshot it read. The
+other inputs are read at their current snapshot, pinned once at the start.
 
 | Table | One row per |
 | --- | --- |

@@ -17,6 +17,7 @@ def sample_results(run_id: str, groups: tuple[str, ...] = ("junior",)) -> dict[s
                 "run_id": run_id,
                 "analyzed_at": "2026-12-06T00:00:00+00:00",
                 "candidates_snapshot_id": 1,
+                "candidates_snapshot_source": "current",
                 "jobs_snapshot_id": 1,
                 "candidate_features_snapshot_id": 1,
                 "matches_snapshot_id": 1,

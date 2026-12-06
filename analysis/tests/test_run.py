@@ -6,11 +6,11 @@ from pyspark.sql import functions as sf
 
 from analysis.proxy_groups import MissingEdgesError
 from analysis.results import ANALYSIS_TABLES
-from analysis.run import analyze_run, parse_arguments
+from analysis.run import analyze_run, parse_arguments, resolve_candidates_snapshot
 from common.config import Config
 from common.contracts import schema
 from common.jdbc import connect
-from common.tables import read_table
+from common.tables import current_snapshot_id, read_table
 
 FIXTURE_RUN = "fixture-v1"
 IDENTIFYING_COLUMNS = {"candidate_id", "job_id", "id", "resume_text", "title", "skills_text"}
@@ -118,6 +118,42 @@ def test_stage_timings_copy_the_runs_manifest_events(analyzed, spark, config):
         .count()
     )
     assert count_rows(config, "prismalake.analysis_stage_timings", FIXTURE_RUN) >= events
+
+
+def features_event(finished_at: str, snapshot_id: int, **overrides) -> dict:
+    timestamp = f"2026-11-20T{finished_at}:00+00:00"
+    return {
+        "stage": "features",
+        "started_at": timestamp,
+        "finished_at": timestamp,
+        "input_snapshot_id": snapshot_id,
+        **overrides,
+    }
+
+
+def test_candidates_snapshot_is_the_latest_succeeded_features_event(frame):
+    manifest = frame(
+        "lake.run_manifest",
+        [
+            features_event("01:00", 5),
+            features_event("03:00", 7),
+            features_event("04:00", 9, status="FAILED"),
+            features_event("05:00", 11, stage="ingest"),
+        ],
+    )
+    assert resolve_candidates_snapshot(manifest, current_snapshot_id=42) == (7, "features_event")
+
+
+def test_candidates_snapshot_falls_back_to_current_without_features_event(frame):
+    manifest = frame("lake.run_manifest", [features_event("05:00", 11, stage="ingest")])
+    assert resolve_candidates_snapshot(manifest, current_snapshot_id=42) == (42, "current")
+
+
+def test_fixture_run_records_the_current_candidates_snapshot(analyzed, spark, config):
+    analyzed(min_group_size=1)
+    row = run_row(config)
+    assert row["candidates_snapshot_source"] == "current"
+    assert row["candidates_snapshot_id"] == current_snapshot_id(spark, config, "lake.candidates")
 
 
 def test_arguments_require_a_run_id():

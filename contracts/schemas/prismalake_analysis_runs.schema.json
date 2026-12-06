@@ -23,6 +23,14 @@
       "x-spark-type": "BIGINT",
       "minimum": 1
     },
+    "candidates_snapshot_source": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "features_event",
+        "current"
+      ]
+    },
     "jobs_snapshot_id": {
       "type": [
         "integer",
@@ -132,6 +140,7 @@
     "run_id",
     "analyzed_at",
     "candidates_snapshot_id",
+    "candidates_snapshot_source",
     "jobs_snapshot_id",
     "candidate_features_snapshot_id",
     "matches_snapshot_id",

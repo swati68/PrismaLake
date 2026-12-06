@@ -46,6 +46,8 @@ INPUT_TABLES = (
 )
 _RUN_SCOPED = ("lake.candidate_features", "lake.matches", "lake.run_manifest")
 _UTC_TEXT = "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX"
+CANDIDATES_FROM_FEATURES_EVENT = "features_event"
+CANDIDATES_FROM_CURRENT = "current"
 
 
 @dataclass(frozen=True)
@@ -58,28 +60,74 @@ class AnalysisOutcome:
 
 def analyze_run(spark, config: dict, run_id: str) -> AnalysisOutcome:
     """Compute every measure for the run and replace its rows in the analysis tables."""
-    snapshots = {logical: current_snapshot_id(spark, config, logical) for logical in INPUT_TABLES}
+    snapshots, candidates_source = pin_snapshots(spark, config, run_id)
     matches_snapshot = snapshots["lake.matches"]
     with log_run(spark, config, run_id, "analyze", input_snapshot_id=matches_snapshot) as metrics:
         inputs = read_inputs(spark, config, run_id, snapshots)
         metrics.rows_in = inputs["lake.matches"].count()
-        results, pool_candidates = compute_results(config, run_id, inputs, snapshots)
+        results, pool_candidates = compute_results(
+            config, run_id, inputs, snapshots, candidates_source
+        )
         metrics.rows_out = write_results(config, run_id, results)
     return AnalysisOutcome(run_id, matches_snapshot, pool_candidates, metrics.rows_out)
 
 
+def pin_snapshots(spark, config: dict, run_id: str) -> tuple[dict, str]:
+    """One snapshot per input, and where the lake.candidates snapshot came from (ADR 4 D2.2).
+
+    The pool is the candidates the run's features read; every other input is
+    pinned at its current snapshot.
+    """
+    snapshots = {logical: current_snapshot_id(spark, config, logical) for logical in INPUT_TABLES}
+    manifest = read_input(spark, config, run_id, "lake.run_manifest", snapshots)
+    snapshots["lake.candidates"], candidates_source = resolve_candidates_snapshot(
+        manifest, snapshots["lake.candidates"]
+    )
+    return snapshots, candidates_source
+
+
+def resolve_candidates_snapshot(
+    manifest, current_snapshot_id: int | None
+) -> tuple[int | None, str]:
+    """The run's latest succeeded features event's raw candidates snapshot, else the current one.
+
+    The features event records the lake.candidates snapshot it read
+    (docs/run-lifecycle.md 5.2). One row reaches the driver.
+    """
+    latest = (
+        manifest.where(
+            (sf.col("stage") == "features")
+            & (sf.col("status") == "SUCCEEDED")
+            & sf.col("input_snapshot_id").isNotNull()
+        )
+        .orderBy(sf.col("finished_at").desc())
+        .select("input_snapshot_id")
+        .limit(1)
+        .collect()
+    )
+    if latest:
+        return latest[0]["input_snapshot_id"], CANDIDATES_FROM_FEATURES_EVENT
+    return current_snapshot_id, CANDIDATES_FROM_CURRENT
+
+
 def read_inputs(spark, config: dict, run_id: str, snapshots: dict) -> dict:
-    """Each input at its pinned snapshot; run-scoped tables keep only the run's rows."""
-    inputs = {}
-    for logical in INPUT_TABLES:
-        table = read_table(spark, config, logical, snapshot_id=snapshots[logical])
-        if logical in _RUN_SCOPED:
-            table = table.where(sf.col("run_id") == sf.lit(run_id))
-        inputs[logical] = table
-    return inputs
+    """Every input at its pinned snapshot."""
+    return {
+        logical: read_input(spark, config, run_id, logical, snapshots) for logical in INPUT_TABLES
+    }
 
 
-def compute_results(config: dict, run_id: str, inputs: dict, snapshots: dict):
+def read_input(spark, config: dict, run_id: str, logical: str, snapshots: dict):
+    """One input at its pinned snapshot; a run-scoped table keeps only the run's rows."""
+    table = read_table(spark, config, logical, snapshot_id=snapshots[logical])
+    if logical in _RUN_SCOPED:
+        table = table.where(sf.col("run_id") == sf.lit(run_id))
+    return table
+
+
+def compute_results(
+    config: dict, run_id: str, inputs: dict, snapshots: dict, candidates_source: str
+):
     """All result rows by table, and the pool size. Every collected frame is bounded."""
     settings = config["analysis"]
     features = inputs["lake.candidate_features"]
@@ -137,6 +185,7 @@ def compute_results(config: dict, run_id: str, inputs: dict, snapshots: dict):
                     f"{logical.removeprefix('lake.')}_snapshot_id": snapshot
                     for logical, snapshot in snapshots.items()
                 },
+                "candidates_snapshot_source": candidates_source,
                 "model_version": model_version(features),
                 "min_group_size": settings["min_group_size"],
                 "category_min_share": settings["category_min_share"],

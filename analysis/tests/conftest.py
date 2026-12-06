@@ -74,6 +74,17 @@ def frame(spark):
             "score_high": 0.6,
             "computed_at": "2026-11-20T00:00:00+00:00",
         },
+        "lake.run_manifest": {
+            "run_id": "test-run",
+            "matcher": None,
+            "started_at": "2026-11-20T00:00:00+00:00",
+            "finished_at": "2026-11-20T00:01:00+00:00",
+            "input_snapshot_id": None,
+            "rows_in": 0,
+            "rows_out": 0,
+            "num_executors": 1,
+            "status": "SUCCEEDED",
+        },
     }
 
     def build(table: str, rows: list[dict]):
