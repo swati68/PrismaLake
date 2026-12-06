@@ -31,7 +31,7 @@ new tables in the serving schema, keyed by `run_id`:
 | `prismalake.analysis_matcher_shift` | run, proxy, proxy group |
 | `prismalake.analysis_score_range_overlap` | run, matcher, rank |
 | `prismalake.analysis_experience_by_english` | run, experience group, English level |
-| `prismalake.analysis_suppressed_groups` | run, proxy, proxy group hidden by ADR 4 D2.5, with `is_left_out` (false: merged into "other"); no counts |
+| `prismalake.analysis_suppressed_groups` | run, proxy, suppressed group (ADR 4 D2.5), with `is_left_out` (false: merged into "other"); no counts |
 | `prismalake.analysis_stage_timings` | `lake.run_manifest` event of the run (for B2) |
 
 The schemas live in `contracts/schemas/` like every other table, and
@@ -139,6 +139,11 @@ the synthetic caption rather than appear as findings.
 - Run lifecycle §5.5 open items (export location, rerun behavior, chart
   tooling, `input_snapshot_id`) are settled here.
 - `requirements.lock` gains matplotlib and its pinned dependencies.
+- Known limitation: `lake.jobs` is read at its current snapshot, because no
+  stage records the jobs snapshot it read. If jobs are ingested after the
+  run, `job_share` in `prismalake.analysis_visibility` can drift from the
+  jobs the run matched. `analysis_runs.jobs_snapshot_id` records the
+  snapshot that was read.
 - The serving writer role already has `INSERT`/`DELETE` on new `prismalake`
   tables through its default privileges.
 

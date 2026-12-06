@@ -48,15 +48,15 @@ other inputs are read at their current snapshot, pinned once at the start.
 | `prismalake.analysis_matcher_shift` | proxy group: candidates in some top 50 with `lsh` only, `keyword` only, both, neither |
 | `prismalake.analysis_score_range_overlap` | matcher and rank |
 | `prismalake.analysis_experience_by_english` | experience group and English level (empty if any cell is under the minimum) |
-| `prismalake.analysis_suppressed_groups` | proxy group not shown under its own label: `is_left_out` false if merged into `other`, true if its whole proxy is left out; no counts |
+| `prismalake.analysis_suppressed_groups` | suppressed group: `is_left_out` false if merged into `other`, true if its whole proxy is left out; no counts |
 | `prismalake.analysis_stage_timings` | the run's `lake.run_manifest` events (B2) |
 
-Small proxy groups (ADR 4 D2.5, amended): before any measure, every group
-under `min_group_size` is relabeled `other`; if `other` is then still under
+Suppressed groups (ADR 4 D2.5, amended): before any measure, every group
+under `min_group_size` is merged into `other`; if `other` is then still under
 the minimum, the smallest shown group joins it, until `other` reaches it. A
 proxy that cannot reach it is left out. So every shown group has at least
 `min_group_size` candidates and a proxy's shown groups sum to
-`analysis_runs.pool_candidates`; no subtraction recovers a hidden group. The
+`analysis_runs.pool_candidates`; no subtraction recovers a suppressed group. The
 experience × English cross uses the original labels and is shown only if
 every cell meets the minimum.
 

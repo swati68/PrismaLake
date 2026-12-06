@@ -122,7 +122,7 @@ def plan_group_merges(sizes: Mapping[str, int], min_size: int) -> dict[str, str 
     """The label each group of one proxy is shown under (ADR 4 D2.5).
 
     A group below min_size joins OTHER. While OTHER holds some candidates but
-    fewer than min_size, the smallest shown group joins it too, so no hidden
+    fewer than min_size, the smallest shown group joins it too, so no suppressed
     group's size is the difference of shown counts. If OTHER still cannot
     reach min_size, every group maps to None: the proxy is left out.
     """
@@ -142,7 +142,7 @@ def merge_small_groups(long_groups, *, min_size: int):
     """Relabel long_groups by each proxy's merge plan: (shown long groups, suppressed rows).
 
     Shown rows keep candidate_id, proxy and their shown proxy_group; a
-    left-out proxy has no rows. A suppressed row names a hidden group and
+    left-out proxy has no rows. A suppressed row names a suppressed group and
     whether it was left out (otherwise merged into OTHER), never its size.
     Group sizes are a few rows per proxy; the plan joins back as a broadcast.
     """

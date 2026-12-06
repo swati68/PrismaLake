@@ -45,25 +45,34 @@ ranking could hide a candidate.
    run's input snapshot of `lake.candidates` with `is_deleted = false`. A
    top-50 slot is a row in `lake.matches`. Every row there has rank 1 to 50,
    and each matcher has its own slots.
+
+   *Amended 2026-12-06: which snapshot.* The run's input snapshot is the
+   `input_snapshot_id` of the run's latest succeeded `features` event in
+   `lake.run_manifest` (on a tie in `finished_at`, the larger snapshot ID).
+   Without such an event the analysis reads the current snapshot and
+   records `candidates_snapshot_source = 'current'`. This relies on the
+   features event's `input_snapshot_id` being the raw `lake.candidates`
+   snapshot, which [run lifecycle](../run-lifecycle.md) still marks
+   Proposed. Pending Member 2's confirmation.
 3. **A missing value is its own proxy group, "not stated".** No candidate is
    dropped, because a missing field is itself information loss.
 4. **Edges are fixed once.** They come from the 1x run and are stored in
    config, so reruns and the 10x and 100x runs stay comparable.
-5. **Small proxy groups are merged or hidden.** No chart or export shows a
-   proxy group with fewer than 20 candidates. Such a group joins "other" or
-   is left out, and the report says which.
+5. **Small proxy groups are suppressed.** No chart or export shows a
+   proxy group with fewer than 20 candidates. Such a suppressed group is
+   merged into "other" or left out, and the report says which.
 
    *Amended 2026-12-06: the merge is complementary.* Every group below 20
    joins "other". If "other" then holds some candidates but still fewer
    than 20, the smallest shown group joins it too, repeated until "other"
    reaches 20. A proxy that cannot reach 20 that way is left out entirely.
-   **Why:** hiding one small group is not enough. A proxy's shown groups
+   **Why:** leaving out one suppressed group is not enough. A proxy's shown groups
    would sum to less than the pool, and the pool size and each matcher's
-   slot total are published, so subtraction would give the hidden group's
+   slot total are published, so subtraction would give the suppressed group's
    size and slots. With the complementary merge, every shown group has at
    least 20 candidates and a proxy's shown groups sum to the pool, so no
-   difference of published counts isolates a small group. The list of
-   hidden groups names them and says whether each was merged or left out,
+   difference of published counts isolates a suppressed group. The list of
+   suppressed groups names them and says whether each was merged or left out,
    without their sizes.
 6. **Each proxy is analyzed on its own.** The one cross is experience by
    English level, shown only where every cell meets rule 5.
@@ -85,6 +94,8 @@ Member 1 loads the 1x data, Member 3 checks the following and amends this ADR
 if needed:
 
 - the values `english_level` takes, and how many candidates have none;
+- the order of the English levels. Until the loaded values are known,
+  charts plot them in alphabetical order; set their order then;
 - the range of `experience_years`, whether it holds whole numbers, and how
   "10 or more" is stored;
 - the number of distinct `category` values, and how many hold at least 1% of
