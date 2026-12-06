@@ -2,7 +2,17 @@
 
 import pytest
 
-from analysis.core import count_slots_outside_pool, information_loss, visibility
+from analysis.core import (
+    MissingMatcherError,
+    count_slots_outside_pool,
+    drop_groups,
+    experience_by_english,
+    information_loss,
+    matcher_shift,
+    score_range_overlap,
+    small_groups,
+    visibility,
+)
 
 LONG_SCHEMA = "candidate_id string, proxy string, proxy_group string"
 
@@ -137,3 +147,99 @@ def test_slots_of_deleted_candidates_are_counted_outside_pool(frame):
     pool = frame("lake.candidates", [{"candidate_id": "a"}])
     matches = slots(frame, [("lsh", "j1", "a"), ("lsh", "j1", "gone")])
     assert count_slots_outside_pool(matches, pool) == 1
+
+
+def test_candidate_in_no_top_50_is_neither(frame, long_groups):
+    groups = long_groups([("a", "experience", "junior"), ("b", "experience", "junior")])
+    matches = slots(frame, [("lsh", "j1", "a"), ("keyword", "j1", "a")])
+    (row,) = matcher_shift(groups, matches).collect()
+    assert (row["pool_candidates"], row["both"], row["neither"]) == (2, 1, 1)
+
+
+def test_semantic_only_and_keyword_only_counts(frame, long_groups):
+    groups = long_groups([(c, "experience", "junior") for c in ("a", "b", "c")])
+    matches = slots(
+        frame,
+        [("lsh", "j1", "a"), ("lsh", "j2", "a"), ("keyword", "j1", "b"), ("exact", "j1", "c")],
+    )
+    (row,) = matcher_shift(groups, matches).collect()
+    assert (row["semantic_only"], row["keyword_only"], row["both"], row["neither"]) == (1, 1, 0, 1)
+
+
+def test_missing_keyword_matcher_raises(frame, long_groups):
+    groups = long_groups([("a", "experience", "junior")])
+    with pytest.raises(MissingMatcherError, match="keyword"):
+        matcher_shift(groups, slots(frame, [("lsh", "j1", "a")]))
+
+
+def ranked(frame, ranges: list[tuple[float, float]], job_id: str = "j1", matcher: str = "lsh"):
+    return frame(
+        "lake.matches",
+        [
+            {
+                "matcher": matcher,
+                "job_id": job_id,
+                "candidate_id": f"c{rank}",
+                "rank": rank,
+                "score_low": low,
+                "score_high": high,
+                "final_score": (low + high) / 2,
+            }
+            for rank, (low, high) in enumerate(ranges, start=1)
+        ],
+    )
+
+
+def test_adjacent_ranges_overlap(frame):
+    overlap = by_group(score_range_overlap(ranked(frame, [(0.8, 0.9), (0.7, 0.85)])), "rank")
+    assert overlap[(1,)]["jobs_with_next"] == 1
+    assert overlap[(1,)]["overlaps_next"] == 1
+    assert overlap[(2,)]["overlaps_rank_1"] == 1
+    assert overlap[(2,)]["jobs_with_next"] == 0
+
+
+def test_touching_ranges_overlap(frame):
+    overlap = by_group(score_range_overlap(ranked(frame, [(0.8, 0.9), (0.7, 0.8)])), "rank")
+    assert overlap[(1,)]["overlaps_next"] == 1
+
+
+def test_disjoint_ranges_do_not_overlap(frame):
+    rows = [(0.8, 0.9), (0.5, 0.79), (0.4, 0.6)]
+    overlap = by_group(score_range_overlap(ranked(frame, rows)), "rank")
+    assert overlap[(1,)]["overlaps_next"] == 0
+    assert overlap[(2,)]["overlaps_next"] == 1
+    assert overlap[(3,)]["overlaps_rank_1"] == 0
+    assert overlap[(3,)]["jobs"] == 1
+
+
+def test_groups_under_min_size_are_suppressed_and_listed(long_groups, spark):
+    rows = [(f"s{i}", "experience", "small") for i in range(19)]
+    rows += [(f"k{i}", "experience", "kept") for i in range(20)]
+    groups = long_groups(rows)
+    suppressed = small_groups(groups, min_size=20)
+    assert [(row["proxy_group"], row["pool_candidates"]) for row in suppressed.collect()] == [
+        ("small", 19)
+    ]
+    result = spark.createDataFrame(
+        [("experience", "small", 1), ("experience", "kept", 2)],
+        "proxy string, proxy_group string, value int",
+    )
+    assert [row["proxy_group"] for row in drop_groups(result, suppressed).collect()] == ["kept"]
+
+
+def wide(spark, rows: list[tuple[str, str]]):
+    return spark.createDataFrame(
+        [(f"c{i}", experience, english) for i, (experience, english) in enumerate(rows)],
+        "candidate_id string, experience string, english_level string",
+    )
+
+
+def test_cross_is_empty_when_any_cell_is_small(spark):
+    grouped = wide(spark, [("junior", "upper")] * 3 + [("senior", "upper")])
+    assert experience_by_english(grouped, min_size=2).count() == 0
+
+
+def test_cross_counts_every_cell(spark):
+    grouped = wide(spark, [("junior", "upper")] * 2 + [("senior", "upper")] * 3)
+    cells = by_group(experience_by_english(grouped, min_size=2), "experience", "english_level")
+    assert cells[("senior", "upper")]["candidates"] == 3

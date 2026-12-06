@@ -14,6 +14,15 @@ from analysis.proxy_groups import NOT_STATED, OTHER
 
 _LOSS_QUANTILES = {"p10": 0.1, "p25": 0.25, "p50": 0.5, "p75": 0.75, "p90": 0.9}
 _GROUP_KEYS = ("proxy", "proxy_group")
+SEMANTIC_MATCHER = "lsh"
+KEYWORD_MATCHER = "keyword"
+
+
+class MissingMatcherError(ValueError):
+    """The run has no rows for a matcher the comparison needs."""
+
+    def __init__(self, matcher: str):
+        super().__init__(f"lake.matches has no rows for matcher '{matcher}' in this run")
 
 
 def information_loss(long_groups, features, *, bin_width: float, relative_error: float):
@@ -98,6 +107,87 @@ def visibility(long_groups, matches, jobs):
 def count_slots_outside_pool(matches, pool) -> int:
     """Top-50 slots held by candidates outside the pool, such as deleted ones."""
     return matches.join(pool.select("candidate_id"), "candidate_id", "left_anti").count()
+
+
+def matcher_shift(long_groups, matches, *, semantic=SEMANTIC_MATCHER, keyword=KEYWORD_MATCHER):
+    """Per proxy group: candidates in some top 50 of both matchers, only one, or neither."""
+    present = {row["matcher"] for row in matches.select("matcher").distinct().collect()}
+    for matcher in (semantic, keyword):
+        if matcher not in present:
+            raise MissingMatcherError(matcher)
+    visible = matches.groupBy("candidate_id").agg(
+        sf.max(sf.col("matcher") == semantic).alias("is_semantic"),
+        sf.max(sf.col("matcher") == keyword).alias("is_keyword"),
+    )
+    is_semantic = sf.coalesce(sf.col("is_semantic"), sf.lit(False))
+    is_keyword = sf.coalesce(sf.col("is_keyword"), sf.lit(False))
+    return (
+        long_groups.join(visible, "candidate_id", "left")
+        .groupBy(*_GROUP_KEYS)
+        .agg(
+            sf.count(sf.lit(1)).alias("pool_candidates"),
+            sf.count_if(is_semantic & is_keyword).alias("both"),
+            sf.count_if(is_semantic & ~is_keyword).alias("semantic_only"),
+            sf.count_if(~is_semantic & is_keyword).alias("keyword_only"),
+            sf.count_if(~is_semantic & ~is_keyword).alias("neither"),
+        )
+    )
+
+
+def score_range_overlap(matches):
+    """Per matcher and rank: jobs whose range overlaps the next rank's and rank 1's (ADR 5 D4).
+
+    Each window holds one job's ranked list, at most 50 rows, at any data size.
+    """
+    ranking = Window.partitionBy("matcher", "job_id").orderBy("rank")
+    low, high = sf.col("score_low"), sf.col("score_high")
+    next_low, next_high = sf.lead(low).over(ranking), sf.lead(high).over(ranking)
+    top_low, top_high = sf.first(low).over(ranking), sf.first(high).over(ranking)
+    pairs = matches.select(
+        "matcher",
+        "rank",
+        next_low.isNotNull().alias("has_next"),
+        _ranges_overlap(low, high, next_low, next_high).alias("is_next_overlap"),
+        _ranges_overlap(low, high, top_low, top_high).alias("is_top_overlap"),
+    )
+    return pairs.groupBy("matcher", "rank").agg(
+        sf.count(sf.lit(1)).alias("jobs"),
+        sf.count_if(sf.col("has_next")).alias("jobs_with_next"),
+        sf.count_if(sf.coalesce(sf.col("is_next_overlap"), sf.lit(False))).alias("overlaps_next"),
+        sf.count_if(sf.col("is_top_overlap")).alias("overlaps_rank_1"),
+    )
+
+
+def experience_by_english(grouped, *, min_size: int):
+    """The one cross (ADR 4 D2.6): candidates per cell, or no rows if any cell is small."""
+    cells = grouped.groupBy("experience", "english_level").agg(
+        sf.count(sf.lit(1)).alias("candidates")
+    )
+    smallest = sf.min("candidates").over(Window.partitionBy())
+    return (
+        cells.withColumn("smallest", smallest)
+        .where(sf.col("smallest") >= min_size)
+        .drop("smallest")
+    )
+
+
+def small_groups(long_groups, *, min_size: int):
+    """Proxy groups below the minimum size; hidden from every result (ADR 4 D2.5)."""
+    return (
+        long_groups.groupBy(*_GROUP_KEYS)
+        .agg(sf.count(sf.lit(1)).alias("pool_candidates"))
+        .where(sf.col("pool_candidates") < min_size)
+    )
+
+
+def drop_groups(result, suppressed):
+    """Remove the suppressed proxy groups' rows from a per-group result."""
+    return result.join(suppressed.select(*_GROUP_KEYS), list(_GROUP_KEYS), "left_anti")
+
+
+def _ranges_overlap(low_a: Column, high_a: Column, low_b: Column, high_b: Column) -> Column:
+    """Closed ranges overlap when each starts before the other ends; touching ends overlap."""
+    return (low_a <= high_b) & (low_b <= high_a)
 
 
 def _pool_shares(long_groups):
