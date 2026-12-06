@@ -12,10 +12,9 @@ from analysis.run import (
     parse_arguments,
     resolve_candidates_snapshot,
 )
-from common.config import Config
+from common.config import Config, table_name
 from common.contracts import schema
 from common.jdbc import connect
-from common.config import table_name
 from common.tables import append_rows, current_snapshot_id, read_table
 from scripts.validate_fixtures import validate_fixtures
 
