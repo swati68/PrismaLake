@@ -1,0 +1,141 @@
+"""Assign every pool candidate to one proxy group per proxy (ADR 4).
+
+Pure DataFrame transformations: narrow per-row labels, one small category count
+joined back, and one join with the run's candidate features. Nothing that grows
+with the pool reaches the driver.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import pairwise
+
+from pyspark.sql import Column
+from pyspark.sql import functions as sf
+
+PROXIES = ("experience", "category", "profile_length", "english_level")
+NOT_STATED = "not stated"
+OTHER = "other"
+PROFILE_LENGTH_GROUPS = ("shortest 25%", "second 25%", "third 25%", "longest 25%")
+EDGES_FROM_CONFIG = "config"
+EDGES_COMPUTED = "computed"
+_QUARTILES = (0.25, 0.5, 0.75)
+
+
+class MissingEdgesError(ValueError):
+    """A scale run has no stored 1x profile-length edges (ADR 4 D5)."""
+
+    def __init__(self, scale_factor: int):
+        super().__init__(
+            f"analysis.profile_length_edges must be set for a {scale_factor}x run; "
+            "copy the 1x values into conf/base.yaml (ADR 4 D5)"
+        )
+
+
+@dataclass(frozen=True)
+class ProxyEdges:
+    experience: tuple[float, ...]
+    profile_length: tuple[int, int, int]
+    category_min_share: float
+
+
+def select_pool(candidates):
+    """The pool: candidates in the snapshot that are not deleted (ADR 4 D2.2)."""
+    return candidates.where(~sf.col("is_deleted"))
+
+
+def compute_profile_length_edges(features, relative_error: float) -> tuple[int, int, int]:
+    """Quartiles of text_length with Spark's mergeable quantile summaries; three numbers reach the driver."""
+    edges = features.approxQuantile("text_length", list(_QUARTILES), relative_error)
+    if len(edges) != len(_QUARTILES):
+        raise ValueError("Cannot compute profile-length edges: no text_length values")
+    return tuple(int(edge) for edge in edges)
+
+
+def resolve_profile_length_edges(
+    configured, features, *, relative_error: float, scale_factor: int
+) -> tuple[tuple[int, int, int], str]:
+    """Use the stored 1x edges; compute them only for a 1x run without them (ADR 4 D5)."""
+    if configured is not None:
+        return _validated_edges(configured), EDGES_FROM_CONFIG
+    if scale_factor > 1:
+        raise MissingEdgesError(scale_factor)
+    return compute_profile_length_edges(features, relative_error), EDGES_COMPUTED
+
+
+def assign_proxy_groups(candidates, features, edges: ProxyEdges):
+    """One row per pool candidate: candidate_id and one proxy group label per proxy."""
+    pool = select_pool(candidates)
+    lengths = features.select(sf.col("id").alias("candidate_id"), "text_length")
+    with_lengths = pool.join(lengths, "candidate_id", "left")
+    return _with_category_groups(with_lengths, pool, edges.category_min_share).select(
+        "candidate_id",
+        _experience_group(edges.experience).alias("experience"),
+        "category",
+        _profile_length_group(edges.profile_length).alias("profile_length"),
+        _stated_or(sf.col("english_level")).alias("english_level"),
+    )
+
+
+def to_long(grouped):
+    """Unpivot to candidate_id, proxy, proxy_group: four rows per candidate, no shuffle."""
+    pairs = ", ".join(f"'{proxy}', {proxy}" for proxy in PROXIES)
+    return grouped.select(
+        "candidate_id", sf.expr(f"stack({len(PROXIES)}, {pairs}) AS (proxy, proxy_group)")
+    )
+
+
+def _validated_edges(configured) -> tuple[int, int, int]:
+    edges = tuple(int(edge) for edge in configured)
+    if len(edges) != len(_QUARTILES) or list(edges) != sorted(edges):
+        raise ValueError(f"profile_length_edges must be three ascending lengths, got {configured}")
+    return edges
+
+
+def _is_blank(column: Column) -> Column:
+    return column.isNull() | (sf.trim(column) == "")
+
+
+def _stated_or(column: Column) -> Column:
+    return sf.when(_is_blank(column), sf.lit(NOT_STATED)).otherwise(column)
+
+
+def _with_category_groups(frame, pool, min_share: float):
+    """Keep categories holding at least min_share of the pool; the rest become OTHER."""
+    pool_size = pool.count()
+    kept = (
+        pool.where(~_is_blank(sf.col("category")))
+        .groupBy("category")
+        .count()
+        .where(sf.col("count") >= sf.lit(min_share * pool_size))
+        .select("category", sf.lit(True).alias("is_kept_category"))
+    )
+    labeled = frame.join(kept, "category", "left")
+    category_group = (
+        sf.when(_is_blank(sf.col("category")), sf.lit(NOT_STATED))
+        .when(sf.col("is_kept_category"), sf.col("category"))
+        .otherwise(sf.lit(OTHER))
+    )
+    return labeled.withColumn("category", category_group)
+
+
+def _experience_group(edges: tuple[float, ...]) -> Column:
+    years = sf.col("experience_years")
+    group = sf.when(years.isNull(), sf.lit(NOT_STATED)).when(
+        years < edges[0], sf.lit(f"under {_years(edges[0])}")
+    )
+    for low, high in pairwise(edges):
+        group = group.when(years < high, sf.lit(f"{low:g} to under {_years(high)}"))
+    return group.otherwise(sf.lit(f"{_years(edges[-1])} or more"))
+
+
+def _years(value: float) -> str:
+    return f"{value:g} year" if value == 1 else f"{value:g} years"
+
+
+def _profile_length_group(edges: tuple[int, int, int]) -> Column:
+    length = sf.col("text_length")
+    group = sf.when(length.isNull(), sf.lit(NOT_STATED))
+    for edge, label in zip(edges, PROFILE_LENGTH_GROUPS[:-1], strict=True):
+        group = group.when(length < edge, sf.lit(label))
+    return group.otherwise(sf.lit(PROFILE_LENGTH_GROUPS[-1]))
