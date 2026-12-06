@@ -82,10 +82,12 @@ def check_edges_for_scale(configured, scale_factor: int) -> None:
 
 
 def resolve_profile_length_edges(
-    configured, features, pool, *, relative_error: float, scale_factor: int, min_size: int
+    configured, features, pool, *, relative_error: float, min_size: int
 ) -> tuple[tuple[int, int, int], str]:
-    """Use the stored 1x edges; compute them only for a 1x run without them (ADR 4 D5)."""
-    check_edges_for_scale(configured, scale_factor)
+    """Use the stored 1x edges, else compute them (ADR 4 D5).
+
+    Callers run check_edges_for_scale first, so only a 1x run computes edges.
+    """
     if configured is not None:
         return _validated_edges(configured), EDGES_FROM_CONFIG
     return (

@@ -10,6 +10,7 @@ from analysis.proxy_groups import (
     PoolTooSmallForEdgesError,
     ProxyEdges,
     assign_proxy_groups,
+    check_edges_for_scale,
     compute_profile_length_edges,
     merge_small_groups,
     plan_group_merges,
@@ -166,7 +167,6 @@ def test_configured_edges_win(frame):
         frame("lake.candidate_features", []),
         pool_of(frame, 0),
         relative_error=0.001,
-        scale_factor=1,
         min_size=20,
     )
     assert (edges, source) == ((10, 20, 30), "config")
@@ -181,22 +181,19 @@ def test_missing_edges_are_computed_at_1x(frame):
         features,
         pool_of(frame, 100),
         relative_error=0.001,
-        scale_factor=1,
         min_size=20,
     )
     assert (edges, source) == ((25, 50, 75), "computed")
 
 
-def test_scale_run_without_edges_fails(frame):
+def test_scale_run_without_edges_fails():
     with pytest.raises(MissingEdgesError, match="profile_length_edges"):
-        resolve_profile_length_edges(
-            None,
-            frame("lake.candidate_features", []),
-            pool_of(frame, 0),
-            relative_error=0.001,
-            scale_factor=10,
-            min_size=20,
-        )
+        check_edges_for_scale(None, scale_factor=10)
+
+
+def test_1x_run_without_edges_and_scale_run_with_edges_pass():
+    check_edges_for_scale(None, scale_factor=1)
+    check_edges_for_scale([10, 20, 30], scale_factor=100)
 
 
 def test_plan_keeps_every_group_at_or_above_the_minimum():

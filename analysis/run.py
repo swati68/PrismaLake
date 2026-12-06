@@ -143,7 +143,6 @@ def compute_results(
         features,
         pool,
         relative_error=settings["quantile_relative_error"],
-        scale_factor=int(config["scale"]["factor"]),
         min_size=settings["min_group_size"],
     )
     edges = ProxyEdges(
