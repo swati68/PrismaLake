@@ -195,12 +195,11 @@ CREATE TABLE IF NOT EXISTS prismalake.analysis_suppressed_groups (
     run_id TEXT NOT NULL,
     proxy TEXT NOT NULL,
     proxy_group TEXT NOT NULL,
-    pool_candidates BIGINT NOT NULL,
+    is_left_out BOOLEAN NOT NULL,
     PRIMARY KEY (run_id, proxy, proxy_group),
     CHECK (length(run_id) >= 1),
     CHECK (proxy IN ('experience', 'category', 'profile_length', 'english_level')),
-    CHECK (length(proxy_group) >= 1),
-    CHECK (pool_candidates >= 0)
+    CHECK (length(proxy_group) >= 1)
 );
 
 CREATE TABLE IF NOT EXISTS prismalake.analysis_visibility (

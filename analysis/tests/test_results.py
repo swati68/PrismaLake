@@ -87,7 +87,7 @@ def sample_results(run_id: str, groups: tuple[str, ...] = ("junior",)) -> dict[s
         ],
         "prismalake.analysis_experience_by_english": [],
         "prismalake.analysis_suppressed_groups": [
-            {"run_id": run_id, "proxy": "category", "proxy_group": "Rare", "pool_candidates": 3}
+            {"run_id": run_id, "proxy": "category", "proxy_group": "Rare", "is_left_out": False}
         ],
         "prismalake.analysis_stage_timings": [
             {

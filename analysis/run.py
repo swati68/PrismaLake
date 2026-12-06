@@ -16,17 +16,16 @@ from pyspark.sql.types import TimestampType
 
 from analysis.core import (
     count_slots_outside_pool,
-    drop_groups,
     experience_by_english,
     information_loss,
     matcher_shift,
     score_range_overlap,
-    small_groups,
     visibility,
 )
 from analysis.proxy_groups import (
     ProxyEdges,
     assign_proxy_groups,
+    merge_small_groups,
     resolve_profile_length_edges,
     select_pool,
     to_long,
@@ -148,9 +147,11 @@ def compute_results(
     grouped = assign_proxy_groups(inputs["lake.candidates"], features, edges).persist(
         StorageLevel.MEMORY_AND_DISK
     )
-    long_groups = to_long(grouped).persist(StorageLevel.MEMORY_AND_DISK)
+    long_groups, suppressed = merge_small_groups(
+        to_long(grouped), min_size=settings["min_group_size"]
+    )
+    long_groups = long_groups.persist(StorageLevel.MEMORY_AND_DISK)
     try:
-        suppressed = small_groups(long_groups, min_size=settings["min_group_size"])
         loss_summary, loss_histogram = information_loss(
             long_groups,
             features,
@@ -163,17 +164,16 @@ def compute_results(
             "prismalake.analysis_visibility": visibility(long_groups, matches, inputs["lake.jobs"]),
             "prismalake.analysis_matcher_shift": matcher_shift(long_groups, matches),
         }
-        results = {
-            logical: collect_rows(drop_groups(frame, suppressed), run_id)
-            for logical, frame in per_group.items()
-        }
+        results = {logical: collect_rows(frame, run_id) for logical, frame in per_group.items()}
         results["prismalake.analysis_score_range_overlap"] = collect_rows(
             score_range_overlap(matches), run_id
         )
         results["prismalake.analysis_experience_by_english"] = collect_rows(
             experience_by_english(grouped, min_size=settings["min_group_size"]), run_id
         )
-        results["prismalake.analysis_suppressed_groups"] = collect_rows(suppressed, run_id)
+        results["prismalake.analysis_suppressed_groups"] = [
+            {**row, "run_id": run_id} for row in suppressed
+        ]
         results["prismalake.analysis_stage_timings"] = collect_rows(
             inputs["lake.run_manifest"], run_id
         )

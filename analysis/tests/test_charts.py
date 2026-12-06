@@ -82,7 +82,10 @@ def test_empty_proxy_panel_says_why(tmp_path):
     results = hand_built_results(is_synthetic=False)
     results["prismalake.analysis_visibility"] = results["prismalake.analysis_visibility"].iloc[0:0]
     render_all(results, tmp_path)
-    assert "fewer than 20 candidates" in (tmp_path / "visibility.svg").read_text()
+    assert (
+        "Left out: no proxy group reaches 20 candidates"
+        in (tmp_path / "visibility.svg").read_text()
+    )
 
 
 def test_unknown_run_id_names_the_run(config, fixture_lake):

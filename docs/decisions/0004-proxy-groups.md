@@ -52,6 +52,19 @@ ranking could hide a candidate.
 5. **Small proxy groups are merged or hidden.** No chart or export shows a
    proxy group with fewer than 20 candidates. Such a group joins "other" or
    is left out, and the report says which.
+
+   *Amended 2026-12-06: the merge is complementary.* Every group below 20
+   joins "other". If "other" then holds some candidates but still fewer
+   than 20, the smallest shown group joins it too, repeated until "other"
+   reaches 20. A proxy that cannot reach 20 that way is left out entirely.
+   **Why:** hiding one small group is not enough. A proxy's shown groups
+   would sum to less than the pool, and the pool size and each matcher's
+   slot total are published, so subtraction would give the hidden group's
+   size and slots. With the complementary merge, every shown group has at
+   least 20 candidates and a proxy's shown groups sum to the pool, so no
+   difference of published counts isolates a small group. The list of
+   hidden groups names them and says whether each was merged or left out,
+   without their sizes.
 6. **Each proxy is analyzed on its own.** The one cross is experience by
    English level, shown only where every cell meets rule 5.
 7. **The analysis assigns proxy groups itself.** It reads `lake.candidates`,

@@ -31,7 +31,7 @@ new tables in the serving schema, keyed by `run_id`:
 | `prismalake.analysis_matcher_shift` | run, proxy, proxy group |
 | `prismalake.analysis_score_range_overlap` | run, matcher, rank |
 | `prismalake.analysis_experience_by_english` | run, experience group, English level |
-| `prismalake.analysis_suppressed_groups` | run, proxy, proxy group hidden by ADR 4 D2.5 |
+| `prismalake.analysis_suppressed_groups` | run, proxy, proxy group hidden by ADR 4 D2.5, with `is_left_out` (false: merged into "other"); no counts |
 | `prismalake.analysis_stage_timings` | `lake.run_manifest` event of the run (for B2) |
 
 The schemas live in `contracts/schemas/` like every other table, and

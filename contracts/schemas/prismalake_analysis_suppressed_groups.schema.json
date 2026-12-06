@@ -25,17 +25,16 @@
       "x-spark-type": "STRING",
       "minLength": 1
     },
-    "pool_candidates": {
-      "type": "integer",
-      "x-spark-type": "BIGINT",
-      "minimum": 0
+    "is_left_out": {
+      "type": "boolean",
+      "x-spark-type": "BOOLEAN"
     }
   },
   "required": [
     "run_id",
     "proxy",
     "proxy_group",
-    "pool_candidates"
+    "is_left_out"
   ],
   "x-primary-key": [
     "run_id",

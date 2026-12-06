@@ -10,6 +10,8 @@ from analysis.proxy_groups import (
     ProxyEdges,
     assign_proxy_groups,
     compute_profile_length_edges,
+    merge_small_groups,
+    plan_group_merges,
     resolve_profile_length_edges,
     select_pool,
     to_long,
@@ -174,3 +176,53 @@ def test_scale_run_without_edges_fails(frame):
             relative_error=0.001,
             scale_factor=10,
         )
+
+
+def test_plan_keeps_every_group_at_or_above_the_minimum():
+    assert plan_group_merges({"a": 20, "b": 30}, min_size=20) == {"a": "a", "b": "b"}
+
+
+def test_plan_merges_one_small_group_into_a_large_other():
+    plan = plan_group_merges({"a": 30, OTHER: 25, "c": 5}, min_size=20)
+    assert plan == {"a": "a", OTHER: OTHER, "c": OTHER}
+
+
+def test_plan_merges_small_groups_together_when_they_reach_the_minimum():
+    plan = plan_group_merges({"a": 40, "b": 12, "c": 9}, min_size=20)
+    assert plan == {"a": "a", "b": OTHER, "c": OTHER}
+
+
+def test_plan_merges_the_smallest_shown_group_when_other_stays_small():
+    # "d" alone in other would show its own size; "b" (smallest shown) joins it.
+    plan = plan_group_merges({"a": 40, "b": 25, "c": 30, "d": 5}, min_size=20)
+    assert plan == {"a": "a", "b": OTHER, "c": "c", "d": OTHER}
+
+
+def test_plan_merges_a_shown_group_into_a_small_existing_other():
+    plan = plan_group_merges({OTHER: 3, "a": 40, "b": 22}, min_size=20)
+    assert plan == {OTHER: OTHER, "a": "a", "b": OTHER}
+
+
+def test_plan_leaves_out_a_proxy_that_cannot_reach_the_minimum():
+    assert plan_group_merges({"a": 10, OTHER: 5}, min_size=20) == {"a": None, OTHER: None}
+
+
+def test_merge_small_groups_relabels_rows_and_lists_hidden_groups(spark):
+    rows = [(f"a{i}", "experience", "a") for i in range(25)]
+    rows += [(f"b{i}", "experience", "b") for i in range(10)]
+    rows += [(f"c{i}", "experience", "c") for i in range(12)]
+    rows += [(f"x{i}", "category", "x") for i in range(5)]
+    long_groups = spark.createDataFrame(
+        rows, "candidate_id string, proxy string, proxy_group string"
+    )
+    shown, suppressed = merge_small_groups(long_groups, min_size=20)
+    sizes = {
+        (row["proxy"], row["proxy_group"]): row["count"]
+        for row in shown.groupBy("proxy", "proxy_group").count().collect()
+    }
+    assert sizes == {("experience", "a"): 25, ("experience", OTHER): 22}
+    assert sorted(suppressed, key=lambda row: row["proxy_group"]) == [
+        {"proxy": "experience", "proxy_group": "b", "is_left_out": False},
+        {"proxy": "experience", "proxy_group": "c", "is_left_out": False},
+        {"proxy": "category", "proxy_group": "x", "is_left_out": True},
+    ]

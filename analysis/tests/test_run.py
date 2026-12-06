@@ -48,15 +48,38 @@ def test_analyze_writes_every_result_table(analyzed, config):
             assert count_rows(config, logical, FIXTURE_RUN) > 0, logical
 
 
-def test_default_minimum_hides_small_groups(analyzed, config):
+def test_default_minimum_merges_small_groups_so_none_can_be_recovered(analyzed, config):
     analyzed()
-    assert count_rows(config, "prismalake.analysis_suppressed_groups", FIXTURE_RUN) > 0
+    pool = run_row(config)["pool_candidates"]
     with connect(config, "serving") as connection:
-        smallest = connection.execute(
+        suppressed = connection.execute(
+            "SELECT count(*) FROM prismalake.analysis_suppressed_groups WHERE run_id = %s",
+            (FIXTURE_RUN,),
+        ).fetchone()[0]
+        per_proxy = connection.execute(
+            "SELECT proxy, min(pool_candidates), sum(pool_candidates) "
+            "FROM prismalake.analysis_matcher_shift WHERE run_id = %s GROUP BY proxy",
+            (FIXTURE_RUN,),
+        ).fetchall()
+        smallest_visible = connection.execute(
             "SELECT min(pool_candidates) FROM prismalake.analysis_visibility WHERE run_id = %s",
             (FIXTURE_RUN,),
         ).fetchone()[0]
-    assert smallest >= 20
+    assert suppressed > 0
+    assert per_proxy
+    for proxy, smallest, total in per_proxy:
+        assert smallest >= 20, proxy
+        assert total == pool, proxy
+    assert smallest_visible >= 20
+
+
+def test_suppressed_groups_carry_no_counts():
+    assert set(schema("prismalake.analysis_suppressed_groups")["properties"]) == {
+        "run_id",
+        "proxy",
+        "proxy_group",
+        "is_left_out",
+    }
 
 
 def test_results_hold_no_ids_or_text():

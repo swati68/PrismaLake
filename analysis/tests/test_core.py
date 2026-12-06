@@ -5,12 +5,10 @@ import pytest
 from analysis.core import (
     MissingMatcherError,
     count_slots_outside_pool,
-    drop_groups,
     experience_by_english,
     information_loss,
     matcher_shift,
     score_range_overlap,
-    small_groups,
     visibility,
 )
 
@@ -136,6 +134,21 @@ def test_jobs_outside_candidate_categories_count_as_other(frame, long_groups):
     assert result[("lsh", "other")]["job_share"] == pytest.approx(0.5)
 
 
+def test_blank_job_categories_count_as_other_when_not_stated_is_merged(frame, long_groups):
+    groups = long_groups([("a", "category", "Java"), ("b", "category", "other")])
+    jobs = frame(
+        "lake.jobs",
+        [
+            {"job_id": "j1", "category": "Java"},
+            {"job_id": "j2", "category": None},
+            {"job_id": "j3", "category": "Rare"},
+        ],
+    )
+    matches = slots(frame, [("lsh", "j1", "a")])
+    result = by_group(visibility(groups, matches, jobs), "matcher", "proxy_group")
+    assert result[("lsh", "other")]["job_share"] == pytest.approx(2 / 3)
+
+
 def test_non_category_rows_have_no_job_share(frame, long_groups):
     groups = long_groups([("a", "experience", "junior")])
     matches = slots(frame, [("lsh", "j1", "a")])
@@ -215,21 +228,6 @@ def test_disjoint_ranges_do_not_overlap(frame):
     assert overlap[(2,)]["overlaps_next"] == 1
     assert overlap[(3,)]["overlaps_rank_1"] == 0
     assert overlap[(3,)]["jobs"] == 1
-
-
-def test_groups_under_min_size_are_suppressed_and_listed(long_groups, spark):
-    rows = [(f"s{i}", "experience", "small") for i in range(19)]
-    rows += [(f"k{i}", "experience", "kept") for i in range(20)]
-    groups = long_groups(rows)
-    suppressed = small_groups(groups, min_size=20)
-    assert [(row["proxy_group"], row["pool_candidates"]) for row in suppressed.collect()] == [
-        ("small", 19)
-    ]
-    result = spark.createDataFrame(
-        [("experience", "small", 1), ("experience", "kept", 2)],
-        "proxy string, proxy_group string, value int",
-    )
-    assert [row["proxy_group"] for row in drop_groups(result, suppressed).collect()] == ["kept"]
 
 
 def wide(spark, rows: list[tuple[str, str]]):

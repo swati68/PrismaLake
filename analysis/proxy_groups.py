@@ -7,6 +7,7 @@ with the pool reaches the driver.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -89,6 +90,63 @@ def to_long(grouped):
     return grouped.select(
         "candidate_id", sf.expr(f"stack({len(PROXIES)}, {pairs}) AS (proxy, proxy_group)")
     )
+
+
+def plan_group_merges(sizes: Mapping[str, int], min_size: int) -> dict[str, str | None]:
+    """The label each group of one proxy is shown under (ADR 4 D2.5).
+
+    A group below min_size joins OTHER. While OTHER holds some candidates but
+    fewer than min_size, the smallest shown group joins it too, so no hidden
+    group's size is the difference of shown counts. If OTHER still cannot
+    reach min_size, every group maps to None: the proxy is left out.
+    """
+    merged = {group for group, size in sizes.items() if size < min_size or group == OTHER}
+    shown = {group: size for group, size in sizes.items() if group not in merged}
+    other_size = sum(sizes[group] for group in merged)
+    while 0 < other_size < min_size and shown:
+        smallest = min(shown, key=lambda group: (shown[group], group))
+        other_size += shown.pop(smallest)
+        merged.add(smallest)
+    if 0 < other_size < min_size:
+        return dict.fromkeys(sizes)
+    return {group: OTHER if group in merged else group for group in sizes}
+
+
+def merge_small_groups(long_groups, *, min_size: int):
+    """Relabel long_groups by each proxy's merge plan: (shown long groups, suppressed rows).
+
+    Shown rows keep candidate_id, proxy and their shown proxy_group; a
+    left-out proxy has no rows. A suppressed row names a hidden group and
+    whether it was left out (otherwise merged into OTHER), never its size.
+    Group sizes are a few rows per proxy; the plan joins back as a broadcast.
+    """
+    labels = [
+        (proxy, group, shown_group)
+        for proxy, sizes in _group_sizes(long_groups).items()
+        for group, shown_group in plan_group_merges(sizes, min_size).items()
+    ]
+    plan = long_groups.sparkSession.createDataFrame(
+        labels, "proxy string, proxy_group string, shown_group string"
+    )
+    shown = (
+        long_groups.join(sf.broadcast(plan), ["proxy", "proxy_group"])
+        .where(sf.col("shown_group").isNotNull())
+        .select("candidate_id", "proxy", sf.col("shown_group").alias("proxy_group"))
+    )
+    suppressed = [
+        {"proxy": proxy, "proxy_group": group, "is_left_out": shown_group is None}
+        for proxy, group, shown_group in labels
+        if shown_group != group
+    ]
+    return shown, suppressed
+
+
+def _group_sizes(long_groups) -> dict[str, dict[str, int]]:
+    """Candidates per proxy group, by proxy; bounded by the number of proxy groups."""
+    sizes: dict[str, dict[str, int]] = {}
+    for row in long_groups.groupBy("proxy", "proxy_group").count().collect():
+        sizes.setdefault(row["proxy"], {})[row["proxy_group"]] = row["count"]
+    return sizes
 
 
 def _validated_edges(configured) -> tuple[int, int, int]:

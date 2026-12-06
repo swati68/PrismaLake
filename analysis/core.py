@@ -171,20 +171,6 @@ def experience_by_english(grouped, *, min_size: int):
     )
 
 
-def small_groups(long_groups, *, min_size: int):
-    """Proxy groups below the minimum size; hidden from every result (ADR 4 D2.5)."""
-    return (
-        long_groups.groupBy(*_GROUP_KEYS)
-        .agg(sf.count(sf.lit(1)).alias("pool_candidates"))
-        .where(sf.col("pool_candidates") < min_size)
-    )
-
-
-def drop_groups(result, suppressed):
-    """Remove the suppressed proxy groups' rows from a per-group result."""
-    return result.join(suppressed.select(*_GROUP_KEYS), list(_GROUP_KEYS), "left_anti")
-
-
 def _ranges_overlap(low_a: Column, high_a: Column, low_b: Column, high_b: Column) -> Column:
     """Closed ranges overlap when each starts before the other ends; touching ends overlap."""
     return (low_a <= high_b) & (low_b <= high_a)
@@ -204,24 +190,26 @@ def _share_within(count: Column, *partition: str) -> Column:
 
 
 def _category_job_shares(long_groups, jobs):
-    """Non-deleted jobs per candidate category group; unknown categories count as OTHER."""
-    named = (
-        long_groups.where(
-            (sf.col("proxy") == "category") & ~sf.col("proxy_group").isin(NOT_STATED, OTHER)
-        )
-        .select(sf.col("proxy_group").alias("category"), sf.lit(True).alias("is_named"))
+    """Non-deleted jobs per shown category group; a job in no shown group counts as OTHER.
+
+    A blank job category is NOT_STATED, so it joins OTHER when NOT_STATED was
+    merged into OTHER (ADR 4 D2.5).
+    """
+    shown = (
+        long_groups.where((sf.col("proxy") == "category") & (sf.col("proxy_group") != OTHER))
+        .select(sf.col("proxy_group").alias("job_group"), sf.lit(True).alias("is_shown"))
         .distinct()
     )
     category = sf.col("category")
-    group = (
-        sf.when(category.isNull() | (sf.trim(category) == ""), sf.lit(NOT_STATED))
-        .when(sf.col("is_named"), category)
-        .otherwise(sf.lit(OTHER))
-    )
+    job_group = sf.when(
+        category.isNull() | (sf.trim(category) == ""), sf.lit(NOT_STATED)
+    ).otherwise(category)
+    proxy_group = sf.when(sf.col("is_shown"), sf.col("job_group")).otherwise(sf.lit(OTHER))
     return (
         jobs.where(~sf.col("is_deleted"))
-        .join(named, "category", "left")
-        .groupBy(group.alias("proxy_group"))
+        .select(job_group.alias("job_group"))
+        .join(shown, "job_group", "left")
+        .groupBy(proxy_group.alias("proxy_group"))
         .agg(sf.count(sf.lit(1)).alias("jobs"))
         .withColumn("job_share", _share_within(sf.col("jobs")))
         .select(sf.lit("category").alias("proxy"), "proxy_group", "job_share")

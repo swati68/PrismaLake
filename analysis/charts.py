@@ -259,7 +259,7 @@ def _proxy_panels(title: str) -> tuple[Figure, dict]:
 
 def _is_empty_panel(axis, rows: pd.DataFrame, min_group_size: int) -> bool:
     if rows.empty:
-        _note(axis, f"Every proxy group has fewer than {min_group_size} candidates.")
+        _note(axis, f"Left out: no proxy group reaches {min_group_size} candidates.")
         return True
     return False
 
