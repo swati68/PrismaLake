@@ -13,6 +13,9 @@ RUN mkdir -p /opt/prismalake /warehouse \
     && chown -R airflow:root /opt/prismalake /warehouse
 COPY infrastructure/fetch_jars.py /opt/prismalake/fetch_jars.py
 RUN python /opt/prismalake/fetch_jars.py
+# Member 2 model: revision-pinned all-MiniLM-L6-v2 ONNX export (offline at run time).
+COPY infrastructure/fetch_model.py /opt/prismalake/fetch_model.py
+RUN python /opt/prismalake/fetch_model.py /opt/prismalake/models/all-MiniLM-L6-v2
 USER airflow
 COPY requirements.lock /opt/prismalake/requirements.lock
 # Isolate Spark's Arrow version from Airflow's preinstalled provider dependencies.
@@ -25,6 +28,7 @@ USER root
 COPY --chmod=755 infrastructure/pl-python /usr/local/bin/pl-python
 USER airflow
 ENV SPARK_HOME=/opt/prismalake/venv/lib/python3.11/site-packages/pyspark \
+    PRISMALAKE_MODEL_PATH=/opt/prismalake/models/all-MiniLM-L6-v2 \
     PYTHONPATH=/workspace \
     PYSPARK_PYTHON=/opt/prismalake/venv/bin/python \
     PYSPARK_DRIVER_PYTHON=/opt/prismalake/venv/bin/python \

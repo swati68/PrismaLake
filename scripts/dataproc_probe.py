@@ -36,20 +36,21 @@ def python_worker(batches):
     import os
     import platform
     import socket
-    from pathlib import Path
 
+    import onnxruntime
     import pandas as pd
     import pyarrow
-    import torch
-    from sentence_transformers import SentenceTransformer
 
     from common.contracts import schema
+    from stages.features.embedding import load_encoder, model_revision
 
     # Verify that the unpacked application archive exposes packaged schema data.
     schema("lake.candidate_features")
-    model_path = Path(os.environ["PRISMALAKE_MODEL_PATH"]).resolve(strict=True)
-    model = SentenceTransformer(str(model_path), device="cpu", local_files_only=True)
-    [embedding] = model.encode(["PrismaLake deployment probe"], normalize_embeddings=True)
+    model_path = (
+        os.environ.get("PRISMALAKE_EXECUTOR_MODEL_PATH") or os.environ["PRISMALAKE_MODEL_PATH"]
+    )
+    model = load_encoder(model_path)
+    [embedding] = model.encode(["PrismaLake deployment probe"])
     if len(embedding) != 384 or not 0.999 <= float(embedding @ embedding) <= 1.001:
         raise RuntimeError("The worker model did not produce a normalized 384-vector")
     for batch in batches:
@@ -62,7 +63,8 @@ def python_worker(batches):
                     "python_version": platform.python_version(),
                     "architecture": platform.machine(),
                     "arrow_version": pyarrow.__version__,
-                    "torch_version": str(torch.__version__),
+                    "onnxruntime_version": onnxruntime.__version__,
+                    "model_revision": model_revision(model_path),
                     "rows": len(batch),
                 }
             ]
@@ -73,7 +75,7 @@ def python_probe(spark):
     frame = spark.range(4, numPartitions=2).mapInPandas(
         python_worker,
         "host string, python_version string, architecture string, arrow_version string, "
-        "torch_version string, rows long",
+        "onnxruntime_version string, model_revision string, rows long",
     )
     rows = [row.asDict() for row in frame.collect()]
     if sum(row["rows"] for row in rows) != 4 or any(

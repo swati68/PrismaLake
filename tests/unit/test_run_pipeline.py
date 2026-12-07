@@ -62,6 +62,7 @@ def test_yarn_and_local_propagate_config_run_id_and_env(tmp_path, monkeypatch):
     monkeypatch.setenv("PRISMALAKE_SPARK_FILES", "/approved/ca.pem")
     monkeypatch.setenv("PRISMALAKE_FIXED_EXECUTORS", "true")
     monkeypatch.setenv("PYTHONPATH", "/existing/python")
+    monkeypatch.setenv("PYSPARK_PYTHON", "./python_env/bin/python")
     remote_profile = workspace(tmp_path, "dataproc")
     remote = runner.prepare_run(remote_profile, "shared-id", root=tmp_path)
     calls = []
@@ -80,6 +81,8 @@ def test_yarn_and_local_propagate_config_run_id_and_env(tmp_path, monkeypatch):
         "2",
         "--files",
         "/approved/ca.pem",
+        "--conf",
+        "spark.executorEnv.PYSPARK_PYTHON=./python_env/bin/python",
         "--conf",
         "spark.dynamicAllocation.enabled=false",
         str(runner.entrypoint(tmp_path, "features")),
@@ -122,7 +125,8 @@ def test_yarn_localizes_code_runtime_model_and_ca(monkeypatch):
         "PRISMALAKE_SPARK_ARCHIVES": archives,
         "PRISMALAKE_SPARK_FILES": "/deploy/prismalake-postgres-ca.pem",
         "PRISMALAKE_EXECUTOR_PYTHONPATH": "./prismalake_code/prismalake-dataproc",
-        "PRISMALAKE_MODEL_PATH": "./minilm_model",
+        "PRISMALAKE_EXECUTOR_MODEL_PATH": "./minilm_model",
+        "PYSPARK_PYTHON": "./python_env/bin/python",
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
     }
@@ -132,7 +136,8 @@ def test_yarn_localizes_code_runtime_model_and_ca(monkeypatch):
     assert command[command.index("--archives") + 1] == archives
     assert command[command.index("--files") + 1] == variables["PRISMALAKE_SPARK_FILES"]
     assert "spark.executorEnv.PYTHONPATH=./prismalake_code/prismalake-dataproc" in command
-    assert "spark.executorEnv.PRISMALAKE_MODEL_PATH=./minilm_model" in command
+    assert "spark.executorEnv.PRISMALAKE_EXECUTOR_MODEL_PATH=./minilm_model" in command
+    assert "spark.executorEnv.PYSPARK_PYTHON=./python_env/bin/python" in command
     assert "spark.executorEnv.HF_HUB_OFFLINE=1" in command
     assert "spark.executorEnv.TRANSFORMERS_OFFLINE=1" in command
     assert runner.spark_submit_command({"environment": "local"}) == ["spark-submit"]
@@ -142,3 +147,13 @@ def test_yarn_localizes_code_runtime_model_and_ca(monkeypatch):
 def test_invalid_run_ids_rejected(run_id):
     with pytest.raises(ValueError, match="Run ID"):
         runner.validate_run_id(run_id)
+
+
+def test_runner_separates_serving_from_baseline_matchers(tmp_path):
+    create_entrypoints(tmp_path)
+    plan = runner.prepare_run(workspace(tmp_path), "one-run", root=tmp_path)
+    assert runner.stage_command(plan, "match", root=tmp_path)[-2:] == ["--matcher", "lsh"]
+    assert runner.stage_command(plan, "match", root=tmp_path, matcher="keyword")[-2:] == [
+        "--matcher",
+        "keyword",
+    ]

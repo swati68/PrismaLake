@@ -13,7 +13,7 @@ from common.spark import create_spark
 from common.tables import initialize_lake, read_table
 from scripts.load_fixtures import seed_postgres
 from scripts.pipeline_status import STAGES
-from scripts.run_pipeline import prepare_run, run_pipeline
+from scripts.run_pipeline import prepare_run, run_pipeline, run_stage
 from scripts.validate_fixtures import validate_fixtures
 
 OUTPUT_TABLES = (
@@ -66,14 +66,17 @@ def verify_outputs(spark, config, run_id):
         require(rows, f"Real stage produced no fixture output: {name}")
         validate_rows(name, rows)
     succeeded = {
-        row.stage
+        (row.stage, row.matcher)
         for row in read_table(spark, config, "lake.run_manifest")
         .where((functions.col("run_id") == run_id) & (functions.col("status") == "SUCCEEDED"))
-        .select("stage")
+        .select("stage", "matcher")
         .distinct()
         .collect()
     }
-    missing = sorted(set(STAGES) - succeeded)
+    expected_events = {(stage, None) for stage in STAGES if stage != "match"} | {
+        ("match", matcher) for matcher in ("lsh", "keyword", "exact")
+    }
+    missing = sorted(expected_events - succeeded)
     require(not missing, f"lake.run_manifest lacks successful stages: {', '.join(missing)}")
     matches = tables["lake.matches"]
     verify_no_deleted_matches(spark, config, matches)
@@ -112,6 +115,8 @@ def main():
         spark.stop()
     seed_postgres(config, {key: value for key, value in fixtures.items() if key.startswith("app.")})
     run_pipeline(plan)
+    for matcher in ("keyword", "exact"):
+        run_stage(plan, "match", matcher=matcher)
     spark = create_spark(config, "PrismaLake real fixture pipeline verification")
     try:
         verify_outputs(spark, config, plan["run_id"])

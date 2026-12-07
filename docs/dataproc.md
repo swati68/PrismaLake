@@ -234,8 +234,8 @@ the same launcher and ingestion stage. The synthetic fixture probe expects
 Use the same YARN client launcher and stage commands. The current ingestion
 and scale stages execute their data work through Spark SQL and JDBC. The
 feature stage needs a Python runtime on driver and workers with Member 2's
-pinned Python 3.11 environment, pandas, Arrow, CPU PyTorch, and
-sentence-transformers. Use the Spark distribution's PySpark 3.5.3 libraries.
+pinned Python 3.11 environment, pandas, Arrow, ONNX Runtime, and tokenizers.
+The deployment bundle includes the hashed compute dependency set. Use the Spark distribution's PySpark 3.5.3 libraries.
 Pack dependencies on Linux for the cluster's architecture and compatible
 system libraries. A `conda-pack` archive carries its own Python. Keep a
 lock, archive checksum and the exact MiniLM revision. Do not package a macOS
@@ -243,7 +243,7 @@ environment or install dependencies inside tasks.
 
 After administrator approval, place the code, environment and model archives
 in an approved HDFS staging directory. The model archive should unpack with
-`modules.json` at its root. Unpack the same model beside the extracted code
+`REVISION` and `tokenizer.json` at its root and `onnx/model.onnx` below it. Unpack the same model beside the extracted code
 on the driver, under `minilm_model/`, and select the matching absolute driver
 interpreter. Set the archive URIs to their approved values:
 
@@ -260,7 +260,8 @@ source scripts/dataproc-env.sh
 export PRISMALAKE_SPARK_ARCHIVES="$CODE_ARCHIVE#prismalake_code,$PYTHON_ARCHIVE#python_env,$MODEL_ARCHIVE#minilm_model"
 export PRISMALAKE_EXECUTOR_PYTHONPATH="./prismalake_code/prismalake-dataproc"
 export PYSPARK_PYTHON=./python_env/bin/python
-export PRISMALAKE_MODEL_PATH=./minilm_model
+export PRISMALAKE_MODEL_PATH="$PWD/minilm_model"
+export PRISMALAKE_EXECUTOR_MODEL_PATH=./minilm_model
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 
 "$PYSPARK_DRIVER_PYTHON" -m scripts.run_pipeline --config conf/dataproc.yaml \
@@ -273,19 +274,19 @@ environment. The model path is relative to each worker's YARN working
 directory. The probe exercises `mapInPandas`, worker imports and an offline
 normalized 384-dimensional MiniLM output. It verifies the placements that
 executed the probe. Use an identical archive and revisions for actual runs.
-Member 2 still owns the worker-local model cache. Verify model reuse and
-control Python task concurrency per executor to avoid multiple model copies.
+The model is cached per Python worker. Enable worker reuse and, for one
+model process per executor, configure one concurrent Python task per executor
+by setting `spark.task.cpus` to the executor core count. Verify the settings
+and available memory on the actual YARN profile.
 [Spark Python dependency packaging](https://spark.apache.org/docs/3.5.7/api/python/user_guide/python_packaging.html) ·
 [Spark 3.5.3 YARN executor environment](https://raw.githubusercontent.com/apache/spark/v3.5.3/resource-managers/yarn/src/main/scala/org/apache/spark/deploy/yarn/ExecutorRunnable.scala)
 
 ## 5. Run the teammate-dependent pipeline
 
-The current checkout has the ingestion entry point. Member 2 must supply
-features and match, with pinned runtime and model metadata. Member 3 must
-supply publish and confirm the writer's staging and ledger permissions.
-Once those entry points are integrated, rebuild the same bundle, select an
-authorized run profile and fresh warehouse or the verified derived inputs,
-then invoke the unchanged launcher:
+Rebuild the integration bundle, select an authorized profile and an isolated
+warehouse or verified derived inputs, and confirm the writer's staging and
+ledger permissions. The default launcher serves LSH. Run the two baseline
+selectors separately under the same run ID and profile before analysis.
 
 ```bash
 "$PYSPARK_DRIVER_PYTHON" -m scripts.run_pipeline --config conf/dataproc.yaml \

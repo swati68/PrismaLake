@@ -98,6 +98,78 @@ def append_rows(dataframe, config: dict, logical: str) -> None:
     dataframe.writeTo(table_name(config, logical)).append()
 
 
+def replace_rows(
+    dataframe,
+    config: dict,
+    logical: str,
+    filters: dict[str, str],
+    *,
+    summary=None,
+    base_snapshot=None,
+):
+    """Replace one fully specified Iceberg partition in one commit."""
+    from pyspark.sql.functions import col, lit
+
+    if not logical.startswith("lake.") or not filters:
+        raise ValueError("Slice replacement requires a partitioned Iceberg table")
+    if set(filters) != set(schema(logical)["x-partition-by"]):
+        raise ValueError("Slice filters must specify exactly the partition columns")
+    condition = lit(True)
+    for name, value in filters.items():
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"Slice filter {name} must be a nonempty string")
+        condition = condition & col(name).eqNullSafe(lit(value))
+    if dataframe.where(~condition).take(1):
+        raise ValueError("Incoming rows fall outside the target slice")
+    writer = dataframe.writeTo(table_name(config, logical)).option(
+        "isolation-level", "serializable"
+    )
+    if base_snapshot is not None:
+        writer = writer.option("validate-from-snapshot-id", str(base_snapshot))
+    for key, value in (summary or {}).items():
+        writer = writer.option(f"snapshot-property.{key}", str(value))
+    writer.overwrite(condition)
+
+
+def merge_run_rows(spark, config, logical, dataframe, run_id):
+    """Upsert one run by its frozen key and delete only that run's stale rows."""
+    if schema(logical)["x-primary-key"] != ["run_id", "id"]:
+        raise ValueError("Run MERGE requires a (run_id, id) key")
+    target = table_name(config, logical)
+    dataframe.createOrReplaceTempView("prismalake_run_rows")
+    try:
+        # The DataFrame and parameter are separate from the validated SQL identifier.
+        spark.sql(
+            f"""
+            MERGE INTO {target} AS target
+            USING prismalake_run_rows AS source
+            ON target.run_id = :run_id AND target.run_id = source.run_id AND target.id = source.id
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *
+            WHEN NOT MATCHED BY SOURCE AND target.run_id = :run_id THEN DELETE
+            """,  # noqa: S608 - target is validated by table_name; the run ID is bound
+            args={"run_id": run_id},
+        )
+    finally:
+        spark.catalog.dropTempView("prismalake_run_rows")
+
+
+def match_commit(spark, config, logical, marker):
+    """Read completion metadata only from snapshots on the current main ancestry."""
+    from pyspark.sql.functions import col
+
+    name = table_name(config, logical)
+    snapshots = spark.table(f"{name}.snapshots")
+    ancestry = spark.table(f"{name}.history").where("is_current_ancestor").select("snapshot_id")
+    rows = (
+        snapshots.join(ancestry, "snapshot_id")
+        .where(col("summary")["prismalake.match_slice"] == marker)
+        .select("summary")
+        .take(1)
+    )
+    return rows[0].summary if rows else None
+
+
 def replace_fixture_table(dataframe, config: dict, logical: str) -> None:
     """Explicitly local test seeding, never a stage write API."""
     if config["environment"] != "local":
@@ -109,8 +181,13 @@ def replace_fixture_table(dataframe, config: dict, logical: str) -> None:
     dataframe.writeTo(table_name(config, logical)).overwrite(lit(True))
 
 
+def snapshot_reference(spark, config, logical, reference):
+    from pyspark.sql.functions import col
+
+    refs = spark.table(f"{table_name(config, logical)}.refs")
+    rows = refs.where(col("name") == reference).select("snapshot_id").take(1)
+    return rows[0].snapshot_id if rows else None
+
+
 def current_snapshot_id(spark, config: dict, logical: str) -> int | None:
-    rows = spark.sql(
-        f"SELECT snapshot_id FROM {table_name(config, logical)}.refs " "WHERE name = 'main'"
-    ).collect()
-    return rows[0][0] if rows else None
+    return snapshot_reference(spark, config, logical, "main")

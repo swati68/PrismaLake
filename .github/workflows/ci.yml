@@ -56,12 +56,13 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
               summary.write(message + "\n")
           PY
-      - name: Run all four real stages on an isolated clean local lake
+      - name: Run the real serving and evaluation pipeline on an isolated clean local lake
         if: steps.pipeline.outputs.ready == 'true'
         run: |
           docker compose stop
           docker compose -p prismalake-pipeline up -d --wait --wait-timeout 180 postgres spark
           docker compose -p prismalake-pipeline exec -T spark pl-python -m scripts.run_fixture_pipeline --run-id ci-${{ github.run_id }}-${{ github.run_attempt }}
+          docker compose -p prismalake-pipeline exec -T spark pl-python -m scripts.run_pipeline --config conf/local.yaml --stage analyze --run-id ci-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Service status on failure
         if: failure()
         run: |

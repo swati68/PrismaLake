@@ -6,10 +6,9 @@ serving tables, and how each stage behaves on failure and retry. It is written
 for all three members and their agents. It summarizes and does not replace the
 approved [PLAN](PLAN.pages) ([readable export](PLAN.txt)), the
 [root instructions](../AGENTS.md) or the decision status in
-[ASSUMPTIONS](../contracts/ASSUMPTIONS.md). Ingestion and the thin runner and
-DAG are implemented. The current DAG has one task per stage through publish.
-The matcher fan-out and analysis task below describe the proposed integrated
-behavior.
+[ASSUMPTIONS](../contracts/ASSUMPTIONS.md). Ingest, features, matching,
+publication, analysis and the thin DAG have implementation entry points.
+Independent fixture checks and integrated runs provide separate evidence.
 
 ## 1. Purpose and status legend
 
@@ -33,7 +32,7 @@ freeze.
 - **Run.** One logical pass of the pipeline over one set of inputs, identified
   by one `run_id`. Each stage is keyed by `run_id` and is safe to rerun.
   *[PLAN]* The format and generator of `run_id` values are *[Open (Member 1)]*.
-- **`run_id`.** The nonempty string passed to every stage as `--run-id` and
+- **`run_id`.** The identifier passed to every stage as `--run-id` and
   written into `lake.candidates`, `lake.jobs`, the feature tables,
   `lake.matches`, `lake.run_manifest`, `prismalake.matches` and
   `prismalake.published_runs`. *[PLAN]* for the lake and serving fields; the
@@ -164,21 +163,23 @@ application, with the same `run_id` in every task of a run. *[PLAN]*
 spark-submit stages/<stage>/run.py --config conf/<env>.yaml --run-id <id>
 ```
 
-Analysis lives in `analysis/`, and its entry-point filename is not specified by
-the PLAN. It is expected to accept the same `--config` and `--run-id`
-arguments. *[Open (Member 3)]* Airflow only calls entry points and holds no
-business logic. *[PLAN]* The implemented DAG runs one match CLI. It defaults
-to manual scheduling with catchup disabled and one automatic ingestion retry.
-See the [orchestration commands](team-handoff.md#run-the-pipeline).
+Analysis lives in `analysis/`. Its entry point is `analysis/run.py`, with the
+same `--config` and `--run-id` arguments as every stage. *[Decided (Member 3)]*
+in [ADR 2](decisions/0002-analysis-scope.md). Airflow only calls entry points and holds no
+business logic. *[PLAN]* The DAG defaults to manual scheduling
+with catchup disabled and one automatic ingestion retry. A new CLI run ID
+accepts 1–128 ASCII letters, digits, hyphens or underscores. See the
+[orchestration commands](team-handoff.md#run-the-pipeline).
 
-**Three matcher tasks.** *[Proposed by Member 3 — confirm with Member 2 (match)
-and Member 1 (orchestration)]* Rationale:
+**Matcher submission.** Airflow and the default shared runner submit LSH
+for serving. Submit keyword and exact separately for evaluation and run
+analysis after the selected matcher attempts finish. Rationale:
 
 - Failure isolation and retry granularity at scale: a failed keyword or exact
   baseline does not force recomputation of LSH matches for ~230K candidates ×
   ~142K jobs.
 - Per-matcher executor sizing, so B3 executor scaling and B4 LSH-versus-exact
-  runtime are measured per strategy rather than as one mixed application.
+  runtime are measured per matcher rather than as one mixed application.
 - Publish depends only on `match_lsh`, so serving is not blocked by slower
   baselines.
 - Exact matching runs on a sample: the full ~3×10¹⁰ pairs are infeasible, and
@@ -201,9 +202,13 @@ overwrite. Write mode `merge` and the write method stay with Member 2.
 HadoopCatalog commits rely on an atomic rename, which HDFS provides, but their
 behavior under concurrent writers is unverified on Dataproc. *[Open (Member 1)]*
 
-How a task selects its matcher is *[Open (Member 2)]*. The PLAN CLI is exactly
-`--config` and `--run-id`; options include an optional extra CLI flag or a
-per-matcher config overlay. Until decided, no flag or config key exists.
+A task selects its matcher with an optional `--matcher {lsh,keyword,exact}`
+flag; without it, `run.py` runs all three in turn, so the PLAN CLI
+(`--config`, `--run-id`) still works. Each matcher filters its write by
+literal `run_id` and `matcher` and replaces only its own slice.
+*[Decided (Member 2)]* (Issue #6; see `stages/match/README.md`). The exact
+baseline runs on a deterministic job sample (`matching.baseline_job_sample`).
+*[Decided (Member 2)]*
 
 ## 5. Stages
 
@@ -219,7 +224,7 @@ per-matcher config overlay. Until decided, no flag or config key exists.
      keep it fixed for the attempt.
   2. Read the inclusive window `[watermark − 300 s, upper_bound]` over Spark
      JDBC; with no state row, read all rows through the upper bound.
-  3. `MERGE INTO` the raw table by source ID, keeping soft-deletion tombstones,
+  3. `MERGE INTO` the raw table by source ID, keeping soft-deleted rows,
      never overwriting a newer `updated_at` with an older replayed row, and
      failing on conflicting payloads at an equal timestamp.
   4. Commit the raw table, then advance that source's watermark in a separate
@@ -248,12 +253,11 @@ per-matcher config overlay. Until decided, no flag or config key exists.
   features keyed by `(run_id, id)`, append the event. Key *[Proposed — confirm
   with Members 1 and 2]*; pinning *[Proposed — confirm with Members 1 and 2]*.
 - **Rerun/retry:** a retry under the same `run_id` must not duplicate rows;
-  completed run outputs are treated as immutable. *[Proposed — confirm with all
-  stage owners]* Preprocessing, extraction, missing-text handling, incremental
-  versus full recomputation, and whether deleted records receive features are
-  *[Open (Member 2)]*.
+  feature inputs and outputs are tagged in Iceberg per run. Each feature table
+  commits separately using row-level MERGE. A retry reuses pinned inputs and
+  skips committed outputs. Feature completion is published through the manifest.
 - **Manifest event:** `stage = 'features'`, `input_snapshot_id` the raw
-  candidates snapshot. *[Proposed — confirm with all stage owners]*
+  candidates snapshot. *[Decided (Members 2 and 3)]* ([issue #39](https://github.com/swati68/PrismaLake/issues/39)).
 
 ### 5.3 Match (Member 2)
 
@@ -264,23 +268,25 @@ per-matcher config overlay. Until decided, no flag or config key exists.
 - **Writes:** `lake.matches` (`run_id`, `job_id`, `candidate_id`, `matcher`,
   component scores, `final_score`, `score_low`, `score_high`, `rank`,
   `computed_at`). *[PLAN]*
-- **Fixed behavior:** LSH (Spark MLlib), keyword and exact strategies behind one
+- **Fixed behavior:** LSH (Spark MLlib), keyword and exact matchers behind one
   interface; top 50 per job; scores in 0–1; weights from config; deleted
   records never matched; the formula and uncertainty method are documented by
   Member 2. *[PLAN]*
 - **Step order:** read features at a pinned snapshot, generate and score
-  candidate pairs with the selected strategy, rank, write the task's own
+  candidate pairs with the selected matcher, rank, write the task's own
   `(run_id, matcher)` slice, append the event. Slice rule *[Proposed by Member 3
   — confirm with Members 1 and 2]*. Per-matcher top 50 with contiguous ranks and
   candidate-ID tie break is *[Proposed — confirm with Members 2 and 3]*.
   Parameters, formula, weights (`matching.weights` is null today), missingness
   and range construction are *[Open (Member 2)]*.
 - **Rerun/retry:** a retry replaces only its own slice in one Iceberg commit and
-  never touches another matcher's rows; a completed slice is immutable.
-  *[Proposed — confirm with Members 1 and 2]*
+  never touches another matcher's rows. The match commit records completion in
+  its snapshot summary, including for an empty slice. A retry repairs a missing
+  manifest event or returns if success is already recorded. Use a new run ID
+  for recomputation. Serialize concurrent attempts of the same stage or slice.
 - **Manifest event:** `stage = 'match'`, one per matcher task,
   `input_snapshot_id` the `candidate_features` snapshot. *[Proposed — confirm
-  with all stage owners]* Each event sets `matcher` to its strategy, which
+  with all stage owners]* Each event sets `matcher` to its matcher, which
   `log_run(..., matcher=...)` requires for `match` and forbids elsewhere, so
   B3/B4 attribute timing per matcher. *[Decided (Member 3)]* `matcher` is an
   additive extension of the PLAN Section 5 `run_manifest` field list.
@@ -299,14 +305,20 @@ shared convention. *[Proposed — confirm with all stage owners]*
 
 - **Reads:** lake tables and `lake.run_manifest`. **Writes:** charts and
   aggregate exports, as Spark jobs plus JupyterHub notebooks. *[PLAN]*
-- **Analyses:** lossiness by `unmapped_text_ratio`, score-range overlap,
+- **Analyses:** information loss by `unmapped_text_ratio`, score-range overlap,
   top-50 share versus pool share per proxy group, semantic versus keyword
   visibility, one anonymized portrait per key finding. *[PLAN]*
-- **Step order, rerun behavior, entry point, chart tooling and export
-  locations:** *[Open (Member 3)]*. Proxy band definitions need agreement with
-  Member 2 and the affected data owner. *[Open (Member 3)]*
+- **Entry point:** `analysis/run.py` with the stage CLI, and analysis work
+  after publish. *[Decided (Member 3)]* in
+  [ADR 2](decisions/0002-analysis-scope.md).
+- **Results, rerun behavior, chart tooling:** results go to `prismalake.analysis_*`
+  tables, a rerun replaces the run's rows in one transaction, charts use
+  matplotlib. *[Decided (Member 3)]* in
+  [ADR 5](decisions/0005-analysis-outputs.md). Proxy groups: *[Decided (Member 3)]* in
+  [ADR 4](decisions/0004-proxy-groups.md).
 - **Manifest event:** `stage = 'analyze'`. *[PLAN]* for the event; its
-  `input_snapshot_id` meaning is *[Open (Member 3)]*.
+  `input_snapshot_id` is the `lake.matches` snapshot. *[Decided (Member 3)]* in
+  ADR 5 D5.
 
 ## 6. Publish: Write–Audit–Publish
 
@@ -325,17 +337,20 @@ every match column, the `(job_id, run_id, rank)` index and `latest_matches`.
    - different digest: fail, because published content is immutable;
    - absent: continue.
 5. Bulk-write the rows over Spark JDBC into a staging table in `prismalake` that
-   the application never reads.
+   the application never reads, each tagged with a new `attempt_id`.
 6. In one PostgreSQL transaction: take a lock that serializes publishers, then
-   repeat the step 4 check under the lock, insert the staged rows into
+   repeat the step 4 check under the lock, insert this attempt's staged rows into
    `prismalake.matches`, insert the `published_runs` row (its `published_at` is
-   the publication time taken after the lock is acquired), clear the staging
-   rows and commit. `latest_matches` switches to r atomically at commit;
+   the publication time taken after the lock is acquired), delete every staged
+   row of r and commit. `latest_matches` switches to r atomically at commit;
    readers see either the previous run or all of r, never a partial run. If
    the re-check under the lock finds r already published, the transaction
-   rolls back and the flow goes to step 7: a same digest is the no-op path
-   (`SUCCEEDED`), a different digest is rejected (`FAILED`). Staging rows left
-   by a rollback are cleaned up per the open staging item below.
+   inserts nothing, deletes r's staged rows and commits, and the flow goes to
+   step 7: a same digest is the no-op path (`SUCCEEDED`), a different digest
+   is rejected (`FAILED`). If the inserted row count differs from the audited
+   `row_count`, the transaction rolls back and the attempt fails; the attempt
+   then deletes its own staged rows. Overlapping attempts never touch each
+   other's staged rows ([ADR 1](decisions/0001-publication.md) D1).
 7. Append a `SUCCEEDED` or `FAILED` publish event to `lake.run_manifest`. A
    crash after step 6 commits but before this append is repaired by rerunning
    publish: step 4 takes the no-op path and the rerun appends the event.
@@ -380,20 +395,21 @@ exactly its five current fields:
   with PostgreSQL `clock_timestamp()`, not the transaction-start `now()`, so a
   later-committing run cannot carry an earlier timestamp.
 
+### Publication items decided in ADR 1
+
+*[Decided (Member 3)]* in [ADR 1: Publication](decisions/0001-publication.md):
+the shared staging table `prismalake.matches_staging` and its cleanup (D1), the
+`SHARE ROW EXCLUSIVE` lock on `prismalake.matches` (D2), failing the
+audit on a run with zero LSH rows (D3), auditing deletions against the current
+raw tables without filtering rows (D4), the audit rules (D5) and the scalable
+`content_sha256` algorithm in `common/digest.py` (D6).
+
 ### Open publication items
 
 *[Open (Member 3)]*, with the members named:
 
-- Staging table name and lifecycle, and the lock mechanism serializing
-  publishers.
-- Computing `content_sha256` at cluster scale without collecting rows to the
-  driver. The fixture helper `payload_digest` in `scripts/generate_fixtures.py`
-  sorts canonical JSON in Python and suits fixture-sized data only.
-- Re-checking deletions at publication time against a newer raw snapshot, and
-  post-publication deletion visibility (with Members 1 and 2). Step 2 currently
-  checks against the snapshots the match run used.
-- Empty-run policy. Under the current view definition, publishing a run with
-  zero rows would make `latest_matches` empty.
+- Post-publication deletion visibility, bounded by the refresh interval (with
+  Member 1, [#31](https://github.com/swati68/PrismaLake/issues/31)).
 - Refresh interval for publication (with Member 1).
 - Whether a recomputation under a new `run_id` reruns every stage or reuses
   earlier upstream outputs (with Members 1 and 2).
@@ -410,30 +426,30 @@ exactly its five current fields:
 | Match | One matcher task fails | Other slices intact | Rerun that task only; it replaces its own slice *[Proposed — confirm with Members 1 and 2]* |
 | Match | Concurrent commit conflict | Losing commit not applied | Iceberg retries the commit or the task reruns; HDFS concurrency unverified *[Open (Member 1)]* |
 | Publish | Audit fails | Nothing in PostgreSQL; `FAILED` event | Nothing was published *[Decided (Member 3)]*; fix upstream and rerun, under r or a new `run_id` per the immutable-run convention *[Proposed — confirm with all stage owners]* |
-| Publish | JDBC staging write fails | Partial staging rows, invisible to the app | Rerun restages; cleanup method *[Open (Member 3)]* |
+| Publish | JDBC staging write fails | Partial staging rows of that attempt, invisible to the app | The attempt deletes its own staged rows; a rerun stages as a new attempt, and the swap deletes all of r's staged rows once r publishes (ADR 1 D1) *[Decided (Member 3)]* |
 | Publish | Transaction fails or aborts | PostgreSQL rolls back; previous run still latest | Rerun from step 4 *[Decided (Member 3)]* |
 | Publish | After commit, before manifest append | Run published, no event | Rerun takes the same-digest no-op path and appends the event *[Decided (Member 3)]* |
 | Publish | Different digest for a published `run_id` | Published run unchanged; `FAILED` event | Use a new `run_id` *[Decided (Member 3)]* |
-| Analyze | Any failure | Partial exports possible | *[Open (Member 3)]* |
+| Analyze | Any failure | None: results are written in one transaction at the end | *[Decided (Member 3)]* in ADR 5 D2 |
 | Any | Hard process death | Possibly no manifest event | Absence is not success; rerun *[Proposed — confirm with all stage owners]* |
 
 ## 8. Open questions
 
 | Question | Owner |
 | --- | --- |
-| How a match task selects its matcher: extra CLI flag or per-matcher config overlay | Member 2 |
+| Resolved: optional `--matcher` CLI flag; none = all three | Member 2 (decided) |
 | Confirm three matcher tasks and the one-slice-per-task write rule | Members 2 and 1 |
 | Resolved: `lake.matches` partitioned by `(run_id, matcher)`; manifest `matcher` column attributes match events | Member 3 (decided) |
-| Whether matcher-slice writes filter the target by literal `run_id` and `matcher` so conflict validation stays scoped | Member 2 |
+| Resolved: slice writes filter by literal `run_id` and `matcher` | Member 2 (decided) |
 | HadoopCatalog concurrent commits on HDFS (atomic rename relied on, unverified on Dataproc) | Member 1 |
-| Exact-matcher sample definition and size for B4 | Member 2 |
+| Resolved: exact and keyword use the lowest-`xxhash64(job_id)` sample of `matching.baseline_job_sample` jobs | Member 2 (decided) |
 | `run_id` format and generation; schedule interval, retries and backfills | Member 1 |
 | Whether a new `run_id` reruns all stages or reuses upstream outputs | Members 1, 2 and 3 |
 | Features: incremental versus full recomputation; features for deleted records | Member 2 |
 | Snapshot pinning and table-based metadata access for matching | Members 1 and 2, with Member 3 |
 | Manifest status vocabulary, attempt identity and `input_snapshot_id` meaning | All members |
 | Include `matcher` in the manifest attempt identity, now `(run_id, stage, started_at)` | All members |
-| Staging table, publisher lock, scalable digest | Member 3 |
-| Deletion re-check at publication and post-publication visibility | Member 3 with Members 1 and 2 |
-| Empty-run policy and refresh interval | Member 3 with Member 1 |
-| Analyze entry point, place in the DAG, outputs and rerun behavior | Member 3 with Member 1 |
+| Resolved: staging table, publisher lock, scalable digest ([ADR 1](decisions/0001-publication.md)) | Member 3 (decided) |
+| Resolved: deletion check at publication ([ADR 1](decisions/0001-publication.md)); open: post-publication visibility ([#31](https://github.com/swati68/PrismaLake/issues/31)) | Member 3 with Member 1 |
+| Resolved: empty-run policy ([ADR 1](decisions/0001-publication.md)); open: refresh interval | Member 3 with Member 1 |
+| Resolved: analyze entry point ([ADR 2](decisions/0002-analysis-scope.md)); open: place in the DAG, outputs and rerun behavior | Member 3 with Member 1 |

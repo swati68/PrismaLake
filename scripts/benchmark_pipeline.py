@@ -42,6 +42,20 @@ def manifest_records(spark, config, run_id):
     return rows
 
 
+def executor_limitations(config, successful, collect_only):
+    requested = int(config["spark"]["num_executors"])
+    reasons = []
+    if config["scale"]["factor"] != 10 or requested not in (2, 4, 8):
+        reasons.append("B3 requires 10x and a 2, 4 or 8 executor case")
+    if not config["spark"]["fixed_executors"]:
+        reasons.append("Fixed executor allocation is disabled")
+    if any(row["num_executors"] != requested for row in successful):
+        reasons.append("Observed worker count differs from requested")
+    if collect_only:
+        reasons.append("Existing manifest rows have no executor measurement version")
+    return reasons
+
+
 def assess(benchmark, config, data_kind, records, stages, stage_exit=None, *, collect_only=False):
     expected = STAGES[1:] if config["scale"].get("source_warehouse") else STAGES
     requested = int(config["spark"]["num_executors"])
@@ -63,14 +77,7 @@ def assess(benchmark, config, data_kind, records, stages, stage_exit=None, *, co
     if benchmark == "B2" and factor == 1 and config["scale"].get("source_warehouse"):
         reasons.append("B2 at 1x requires the original PostgreSQL ingestion profile")
     if benchmark == "B3":
-        if factor != 10 or requested not in (2, 4, 8):
-            reasons.append("B3 requires 10x and a 2, 4 or 8 executor case")
-        if not config["spark"]["fixed_executors"]:
-            reasons.append("Fixed executor allocation is disabled")
-        if any(row["num_executors"] != requested for row in successful):
-            reasons.append("Observed worker count differs from requested")
-        if collect_only:
-            reasons.append("Existing manifest rows have no executor measurement version")
+        reasons.extend(executor_limitations(config, successful, collect_only))
     return {
         "comparison_eligible": not reasons,
         "limitations": reasons,
@@ -106,6 +113,16 @@ def collect(config, run_id):
         spark.stop()
 
 
+def fingerprint_inputs(parser, paths):
+    input_artifacts = {}
+    for path in paths:
+        if not path.is_file():
+            parser.error(f"Missing input artifact: {path}")
+        with path.open("rb") as stream:
+            input_artifacts[str(path)] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return input_artifacts
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, fromfile_prefix_chars="@")
     parser.add_argument("--benchmark", required=True, choices=("B2", "B3"))
@@ -130,12 +147,7 @@ def main():
     if args.output.exists():
         parser.error("Result file already exists")
     validate_run_id(args.run_id)
-    input_artifacts = {}
-    for path in args.input_artifact:
-        if not path.is_file():
-            parser.error(f"Missing input artifact: {path}")
-        with path.open("rb") as stream:
-            input_artifacts[str(path)] = hashlib.file_digest(stream, "sha256").hexdigest()
+    input_artifacts = fingerprint_inputs(parser, args.input_artifact)
     config = load_config(args.config, lake_only=True)
     stages = (
         [args.stage]

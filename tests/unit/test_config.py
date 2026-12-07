@@ -40,7 +40,7 @@ def test_local_and_scale_overlay():
     assert config["scale"]["source_warehouse"] == "file:///warehouse/local/source"
     assert table_name(config, "lake.matches") == "prismalake.lake.matches"
     assert table_name(config, "app.jobs") == "app.jobs"
-    assert redacted(config)["postgres"]["source"]["password"] == "<redacted>"
+    assert redacted(config)["postgres"]["source"]["password"] == "<redacted>"  # noqa: S105 - redaction marker, not a secret
     assert "unit-test-only" not in repr(config)
 
 
@@ -188,3 +188,28 @@ def test_incomplete_profile_errors_report_the_missing_section(tmp_path, content,
     profile.write_text(content)
     with pytest.raises(ValueError, match=message):
         load_config(profile)
+
+
+def test_non_mapping_config_rejected(tmp_path):
+    (tmp_path / "list.yaml").write_text("- local\n")
+    with pytest.raises(TypeError, match="mapping"):
+        load_config(tmp_path / "list.yaml")
+
+
+@pytest.mark.parametrize(
+    "matching",
+    [
+        "weights: {semantic: .nan, skill: 0.3, experience: 0.2}",
+        "weights: {semantic: .inf, skill: 0.3, experience: 0.2}",
+        "baseline_job_sample: null",
+        "baseline_job_sample: 1001",
+        "lsh: {max_distance: 3}",
+        "lsh: {num_hash_tables: 0}",
+    ],
+)
+def test_rejects_invalid_matching_config(tmp_path, matching):
+    (tmp_path / "bad.yaml").write_text(
+        f"extends: {ROOT}/conf/local.yaml\nmatching:\n  {matching}\n"
+    )
+    with pytest.raises(ValueError, match="matching"):
+        load_config(tmp_path / "bad.yaml", environ=LOCAL_ENV)

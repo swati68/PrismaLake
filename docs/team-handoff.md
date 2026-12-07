@@ -306,7 +306,7 @@ reads the resulting raw Iceberg tables and writes a new warehouse. The derived
 1x profile makes an exact copy when an isolated baseline is useful. The 10x and
 100x profiles repeat every candidate and job 10 or 100 times. The synthetic IDs
 encode scale, entity, replica ordinal and original ID. The generator preserves
-the raw text, timestamps, categories, nullable fields and tombstones, so their
+the raw text, timestamps, categories, nullable fields and soft-deleted rows, so their
 joint distributions stay exact. Synthetic rows receive the generation run ID.
 Identical text across replicas is expected and does not represent additional
 independent source observations.
@@ -588,22 +588,22 @@ ALTER TABLE prismalake.lake.matches ADD PARTITION FIELD matcher;
 Partition evolution applies to new writes and preserves the older files and
 snapshots. The added column is null on old manifest rows. If those rows
 include match-stage events, keep that history out of matcher benchmarks unless
-the original strategies can be established from trusted run evidence. No
+the original matchers can be established from trusted run evidence. No
 migration runs automatically. [Iceberg DDL](https://iceberg.apache.org/docs/1.8.1/spark-ddl/)
 
 ## Team integration
 
 1. In the integration checkout, refresh remote references and verify the
    frozen machine contracts before running the combined branch. Compare
-   Member 2's changes from its merge base. That branch predates the freeze
-   and a direct tree comparison includes reversals of later main changes.
+   Member 2's changes from its current merge base and verify Member 3's
+   additive PostgreSQL analysis contracts against current main.
    Bring in the feature changes against the current baseline and request
    an affected-owner review of shared interfaces:
 
    ```sh
    git fetch origin
    git diff --name-status origin/main...origin/codex/member-2-features
-   git diff --exit-code 601ea43 -- contracts/schemas contracts/iceberg.sql contracts/postgres.sql data/fixtures
+   git diff --exit-code origin/main -- contracts/schemas contracts/iceberg.sql contracts/postgres.sql data/fixtures
    docker compose -p prismalake exec -T spark pl-python -m scripts.pipeline_status --require-complete
    docker compose -p prismalake exec -T spark pl-python -m scripts.run_module_tests
    ```

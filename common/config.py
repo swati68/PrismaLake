@@ -12,6 +12,8 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
+from common.matching_config import validate_input_snapshots, validate_matching
+
 ROOT = Path(__file__).resolve().parents[1]
 _ENV = re.compile(r"\$\{([A-Z][A-Z0-9_]*)(?::-([^}]*))?\}")
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -40,7 +42,7 @@ def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict:
         raise ValueError("Configuration inheritance cycle")
     content = yaml.safe_load(path.read_text())
     if not isinstance(content, dict):
-        raise ValueError("Configuration must be a mapping")
+        raise TypeError("Configuration must be a mapping")
     parent = content.pop("extends", None)
     return merge(_read(path.parent / parent, (*seen, path)), content) if parent else content
 
@@ -101,14 +103,16 @@ def validate_scale_warehouses(
             raise ValueError("Scale warehouses must have pairwise disjoint paths")
 
 
-def load_config(path: str | Path, overlays=(), *, environ=None, lake_only=False) -> dict:
+def load_config(path: str | Path, overlays=(), *, environ=None, lake_only=False) -> dict:  # noqa: C901 - allow list in tests/unit/test_complexity_allow_list.py
     content = _read(Path(path))
     for overlay in overlays:
         content = merge(content, _read(Path(overlay)))
     if "version" not in content:
         raise ValueError("Configuration is missing version")
-    if not isinstance(content.get("postgres"), dict):
+    if "postgres" not in content:
         raise ValueError("Configuration requires a postgres mapping")
+    if not isinstance(content["postgres"], dict):
+        raise TypeError("Configuration requires a postgres mapping")
     if lake_only:
         content["postgres"] = {}
     config = _expand(content, os.environ if environ is None else environ)
@@ -181,6 +185,8 @@ def load_config(path: str | Path, overlays=(), *, environ=None, lake_only=False)
     config["spark"]["fixed_executors"] = fixed == "true"
     if config["features"]["embedding_dimensions"] != 384 or config["matching"]["top_k"] != 50:
         raise ValueError("Embedding dimensions and top_k must match the official contracts")
+    validate_matching(config["matching"])
+    validate_input_snapshots(config)
     return Config(config)
 
 

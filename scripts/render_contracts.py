@@ -44,7 +44,7 @@ def postgres_constraints(name, spec):
     if spec.get("minLength", 0) > 0:
         clauses.append(f"length({name}) >= {spec['minLength']}")
     if "enum" in spec:
-        values = ", ".join(string_literal(value) for value in spec["enum"])
+        values = ", ".join(string_literal(value) for value in spec["enum"] if value is not None)
         clauses.append(f"{name} IN ({values})")
     if "pattern" in spec:
         clauses.append(f"{name} ~ {string_literal(spec['pattern'])}")

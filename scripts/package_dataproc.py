@@ -30,6 +30,7 @@ FILES = [
     "scripts/package_dataproc.py",
     "scripts/verify_dataproc_ingest.py",
     "docs/dataproc.md",
+    "infrastructure/fetch_model.py",
 ]
 DRIVER_PACKAGES = {
     "attrs",
@@ -89,7 +90,7 @@ def source_sql():
         expected, columns = fixture_query(entity, key, count)
         names = ", ".join(columns)
         sql.append(
-            f"INSERT INTO app.{entity} ({names}) SELECT {names} FROM ({expected}) AS fixture;"
+            f"INSERT INTO app.{entity} ({names}) SELECT {names} FROM ({expected}) AS fixture;"  # noqa: S608 - entities and columns come from bundled source fixtures
         )
     return "\n".join([*sql, "COMMIT;"]) + "\n"
 
@@ -119,7 +120,7 @@ def fixture_query(entity, key, count):
     columns = list(data[0])
     selected = ", ".join(columns)
     query = (
-        f"SELECT {selected} FROM jsonb_populate_recordset(NULL::app.{entity}, "
+        f"SELECT {selected} FROM jsonb_populate_recordset(NULL::app.{entity}, "  # noqa: S608 - bundled fixtures, fixed entities, checked dollar delimiter
         f"$fixture${payload}$fixture$) ORDER BY {key}"
     )
     return query, columns
@@ -135,10 +136,10 @@ def delta_sql():
     ]
     for entity, key, count in SOURCES:
         expected, columns = fixture_query(entity, key, count)
-        actual = f"SELECT {', '.join(columns)} FROM app.{entity}"
+        actual = f"SELECT {', '.join(columns)} FROM app.{entity}"  # noqa: S608 - fixed source fixtures and entities
         sql.append(
             reject_if(
-                f"(SELECT jsonb_agg(to_jsonb(actual) ORDER BY {key}) FROM ({actual}) AS actual) "
+                f"(SELECT jsonb_agg(to_jsonb(actual) ORDER BY {key}) FROM ({actual}) AS actual) "  # noqa: S608 - fixed source keys and locally generated SELECTs
                 f"IS DISTINCT FROM (SELECT jsonb_agg(to_jsonb(fixture) ORDER BY {key}) "
                 f"FROM ({expected}) AS fixture)",
                 f"app.{entity} does not match the initial smoke fixtures. No changes were applied.",
@@ -188,6 +189,7 @@ def build(output):
             if "tests" not in path.relative_to(ROOT / "stages" / stage).parts
         ),
     ]
+    paths.extend(str(path.relative_to(ROOT)) for path in sorted((ROOT / "analysis").glob("*.py")))
     for path in paths:
         source = ROOT / path
         if not source.is_file() or source.is_symlink() or not source.resolve().is_relative_to(ROOT):
@@ -196,6 +198,7 @@ def build(output):
         "source-init.sql": source_sql(),
         "source-delta.sql": delta_sql(),
         "requirements-dataproc-driver.txt": driver_requirements(),
+        "requirements-dataproc-compute.txt": (ROOT / "requirements.lock").read_text(),
     }
     for entity, _, count in SOURCES:
         path = f"data/fixtures/app_{entity}.jsonl"

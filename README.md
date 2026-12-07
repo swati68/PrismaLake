@@ -6,15 +6,14 @@ analytical and semantic workloads off an operational database and returns result
 as ordinary PostgreSQL tables. Talent matching demonstrates scale, information
 loss, uncertainty and whose profiles rankings surface.
 
-**Implemented:** frozen table contracts, deterministic test fixtures, Djinni
-preparation and batched loading, incremental PostgreSQL-to-Iceberg ingestion,
-direct Iceberg scale generation, the stage runner, Airflow DAG and benchmark
-harnesses. The default real development sample is 200 candidates and 200 jobs
-selected with seed 42. Local ingestion and all three scale counts were verified.
+**Implemented:** frozen contracts, deterministic fixtures, Djinni preparation and
+loading, incremental ingestion, Iceberg scale generation, distributed MiniLM
+features, LSH and evaluation matchers, transactional publication, analysis,
+the shared runner, Airflow DAG and benchmark harnesses. The local Djinni sample
+uses seed 42 with 200 candidates and 200 jobs.
 
-**Pending:** distributed features, matching, real publication and analysis.
-The real local B2 ingestion measurement is partial. Full PLAN benchmarks and
-the complete Dataproc pipeline remain to be executed.
+**Pending verification:** the full Dataproc pipeline and PLAN benchmarks.
+The local B2 ingestion measurement is partial.
 
 Read [AGENTS.md](AGENTS.md), [contract decisions](contracts/ASSUMPTIONS.md), the
 [approved PLAN](docs/PLAN.pages) ([readable export](docs/PLAN.txt)) and
@@ -130,8 +129,14 @@ pl_fixture pl-python -m scripts.render_contracts --check
 pl_fixture pl-python -m pytest tests/unit tests/contracts tests/integration stages/ingest/tests -p no:cacheprovider
 docker compose -p prismalake exec -T airflow-webserver airflow db check
 docker compose -p prismalake exec -T airflow-scheduler airflow jobs check --job-type SchedulerJob --local
+pl_fixture pl-python -m scripts.run_module_tests
+pl_fixture pl-python -m ruff check --no-cache .
+pl_fixture pl-python -m ruff format --check --no-cache .
 pl_fixture pl-python -m scripts.pipeline_status
 ```
+
+The container mounts the repository read-only, so apply formatting on the host
+with the pinned version: `pipx run ruff==0.8.6 format .`.
 
 All services should be healthy; `airflow-init` should exit with code 0. Tests
 exercise PostgreSQL 16, pgvector, role permissions, JDBC, Spark/distributed Arrow,
@@ -141,7 +146,7 @@ live scheduler. Unit/contracts check configuration, schemas, determinism, UTC,
 watermarks, embeddings and ranking invariants.
 
 Fixtures provide 200 candidates, 50 jobs, raw and feature examples, 675 lake
-matches across three strategies and 225 LSH serving rows under `run_id='fixture-v1'`.
+matches across three matchers and 225 LSH serving rows under `run_id='fixture-v1'`.
 They include empty/missing fields, 10 deleted candidates and 5 deleted jobs.
 One-hot vectors, fixed scores and the example manifest are not model/benchmark
 results; the example manifest event is not seeded. Fixture metadata records hashes
@@ -151,11 +156,10 @@ and counts. To inspect the serving view:
 docker compose -p prismalake exec -T postgres psql -U postgres -d "$fixture_db" -c "SELECT job_id, candidate_id, final_score, score_low, score_high, rank FROM prismalake.latest_matches ORDER BY job_id, rank LIMIT 10;"
 ```
 
-Pipeline status currently says **NOT RUN** because features, matching, and
-publication entry points are absent. See the [ingestion module](stages/ingest/README.md)
-for the standalone CLI and source-only tests.
-`--require-complete` intentionally exits nonzero in that state. Foundation tests
-do not certify stage algorithms. Do not add passing stage stubs to hide this gap.
+Pipeline status reports whether the four serving entry points are available.
+The source-only fixture runner exercises serving and both baseline matchers
+in an isolated lake. Use [the ingestion module](stages/ingest/README.md) for
+standalone ingestion and failure-recovery checks.
 
 ## Independent member onboarding
 
@@ -170,7 +174,7 @@ an owned branch. Onboarding does not authorize starting business-stage logic.
 | Role | Owned paths / responsibilities | Read next |
 | --- | --- | --- |
 | Member 1 — Swati Singh | `common/`, `stages/ingest/`, `orchestration/`, `scripts/`, `infrastructure/`; platform/ingestion, scale tooling, benchmark harness, B1/B2/B3 and shared B5 | [Ingest](stages/ingest/AGENTS.md), [Airflow](orchestration/airflow/AGENTS.md) |
-| Member 2 — Sanjana Chaudhary | `stages/features/`, `stages/match/`; extraction, embeddings, strategies/scoring, B4 | [Features](stages/features/AGENTS.md), [Match](stages/match/AGENTS.md) |
+| Member 2 — Sanjana Chaudhary | `stages/features/`, `stages/match/`; extraction, embeddings, matchers/scoring, B4 | [Features](stages/features/AGENTS.md), [Match](stages/match/AGENTS.md) |
 | Member 3 — Ashley Goluoglu | `stages/publish/`, `analysis/`, report figures/structure; publication, humanist work, B5 with Member 1 | [Publish](stages/publish/AGENTS.md), [Analysis](analysis/AGENTS.md) |
 
 Ashley Goluoglu (Member 3) also planned and architected the project. Each person
@@ -196,6 +200,9 @@ git fetch origin
 git switch main
 git pull --ff-only origin main
 ```
+
+Human branches are `<name>/<feature>`; agent-created branches default to
+`codex/` (see [AGENTS.md](AGENTS.md)).
 
 Then choose the command for your role (or reuse a suitable existing feature branch):
 
@@ -227,7 +234,7 @@ Member 3 stages `stages/publish` and `analysis` instead. Coordinate shared edits
 and post-freeze interface changes; update schemas, generated SQL, fixtures, tests
 and consumers together. Report blockers as GitHub Issues. Do not force-push main.
 
-[CI](.github/workflows/ci.yml) runs on every PR and main push: locked unit/contracts,
+[CI](.github/workflows/ci.yml) runs on pull requests and on pushes to main: locked unit/contracts,
 real Docker services, Airflow checks, infrastructure tests and available module
 tests. It explicitly reports missing stages. Once all four real entry points
 exist, it runs them on an isolated clean lake seeded only with source inputs and
@@ -239,8 +246,11 @@ passed (`gh pr checks <number> --watch`); never push to `main` directly.
 ## Orchestrate the pipeline
 
 One runner submits the existing stage CLIs locally or to Dataproc. Airflow
-uses the same submission code and defaults to manual runs. The full pipeline
-requires the feature, match, and publish entry points.
+uses the same submission code and defaults to manual runs. The shared serving
+path runs LSH before publish. Submit keyword and exact with
+`--stage match --matcher keyword` and `--stage match --matcher exact` under the
+same run ID and profile. Submit `--stage analyze` after evaluation to compare
+visibility on the shared job cohort.
 See [orchestration commands](docs/team-handoff.md#run-the-pipeline).
 Use the [isolated Airflow tests](docs/team-handoff.md#test-airflow-with-submission-doubles)
 to check scheduling and failure behavior without adding mock runs to the live UI.

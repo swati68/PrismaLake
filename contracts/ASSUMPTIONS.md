@@ -56,7 +56,7 @@ of the exposed interface, not reapprove Member 1's implementation method.
 - Feature embeddings are normalized and 384-dimensional. The PLAN specifies
   initial `all-MiniLM-L6-v2`, distributed `mapInPandas`, and one model load per
   executor. These requirements do not finalize extraction or matcher parameters.
-- Matching has LSH, keyword and exact strategies behind one interface, top 50
+- Matching has LSH, keyword and exact matchers behind one interface, top 50
   per job, configured score weights, and documented uncertainty ranges.
 - Serving retains every match column, publishes LSH only, has the
   `(job_id, run_id, rank)` index and the required latest-successful-run view.
@@ -106,7 +106,7 @@ references; Member 1 must enforce raw/state uniqueness in the eventual job.
   **300-second lookback**. With no state row, perform an initial read covering
   all source rows through the upper bound. Replay equal-timestamp boundaries;
   strict `updated_at > watermark` alone is not the adopted read contract.
-- Merge by source ID, retaining soft-deletion tombstones. Do not overwrite newer
+- Merge by source ID, retaining soft-deleted rows. Do not overwrite newer
   source timestamps with older replayed rows. Conflicting payloads for one ID
   at an equal timestamp must fail, not be resolved arbitrarily.
 - Commit the raw Iceberg table first, then advance that source's watermark.
@@ -164,7 +164,7 @@ freeze. Preserve the baseline until a coordinated change is agreed.
 | Match key `(run_id, job_id, candidate_id, matcher)` and unique `(run_id, job_id, matcher, rank)` | Members 2 and 3; Member 1 updates shared schema/test tooling |
 | `lake.matches` partitioned by `(run_id, matcher)`, one slice per matcher task | Decided by Member 3 as foundation work; Member 2 owns the write method within it |
 | Top-50 interpreted per matcher; contiguous 1-based ranks; descending score, candidate-ID tie break, no padding | Member 2 proposes ranking behavior; Member 3 confirms consumer interpretation |
-| Feature/score nullability, empty skills, unit-vector tolerance of 1e-6, and score bounds containing final score | Member 2, with Member 3 for publishing/analysis consumers |
+| Feature/score nullability, empty skills, unit-vector tolerance of 1e-6, and score ranges containing final score | Member 2, with Member 3 for publishing/analysis consumers |
 | Table-based access to raw experience/deletion metadata for matching | Members 1 and 2, plus Member 3 for publication freshness |
 | Full table-to-snapshot mapping in saved `inputs.snapshots` run configuration | All affected stage owners |
 | One primary driving snapshot in manifest `input_snapshot_id` | All stage owners; current proposal: candidates for features, candidate_features for match, matches for publish, null for PostgreSQL ingestion |
@@ -196,8 +196,8 @@ embedding model, dimensions, distributed execution and matcher families, but not
   component treatment, tie handling, or how score ranges are constructed.
 
 The current shared schema makes feature fields nonnull, permits empty skills and
-nullable component scores, and requires final score/bounds/rank/time. `id` keys,
-per-strategy rank rules and numerical tolerance need the shared review above.
+nullable component scores, and requires final score/score range/rank/time. `id` keys,
+per-matcher rank rules and numerical tolerance need the shared review above.
 They do not choose a scoring algorithm. No probabilistic meaning or calibration
 of `score_low`/`score_high` is established by checking their ordering.
 
@@ -233,32 +233,35 @@ sequence and the status of each step.
 
 ### Open or provisional Member 3 items
 
-- Staging table name/lifecycle and the lock serializing publishers. The view
-  must remain valid through the chosen compliant swap.
-- The digest computation method at cluster scale without collecting rows to the
-  driver; the canonical JSON SHA-256 fixture helper is fixture-sized only.
-- The empty-run policy. Under the current view an empty published run makes
-  the view empty; this behavior is not yet decided.
-- Rechecking deletions at publication, refresh intervals and post-publication
-  deletion visibility. These require coordination with Members 1 and 2; the
-  PLAN's deleted-record exclusion cannot be weakened, but its precise
-  snapshot/freshness boundary is not specified.
+- Decided in [ADR 1](../docs/decisions/0001-publication.md): the staging table
+  `prismalake.matches_staging`, the publisher lock on `prismalake.matches`, the
+  scalable digest in `common/digest.py`, failing the audit on an empty run, and
+  auditing deletions against the current raw tables without filtering rows.
+- Still open: refresh interval and post-publication deletion visibility (with
+  Member 1, [#31](https://github.com/swati68/PrismaLake/issues/31)). The PLAN's
+  deleted-record exclusion cannot be weakened.
 - Whether a recomputation under a new `run_id` reruns every stage or reuses
   upstream outputs (with Members 1 and 2).
 
 The support table and view are implemented shared serving DDL whose ledger
-design Member 3 has now decided; no publisher is implemented yet. Do not remove
+design Member 3 has decided; the publisher (`stages/publish/`) implements it and
+is tested on fixtures, not yet on a real run. Do not remove
 the required latest view, matcher or uncertainty fields. Do not claim
 exactly-once execution or a distributed PostgreSQL/Iceberg transaction; repair
 after a PostgreSQL commit but failed manifest append is a rerun that takes the
 same-digest no-op path.
 
 Member 3 also chooses analysis implementation, notebooks, charts, anonymization
-and report presentation within the PLAN's humanist requirements. Proxy bands,
-English-level availability, uncertainty interpretation and analysis metric
-semantics need agreement with Member 2 and the affected data owner. The listed
-proxy families are prescribed; their thresholds and operational definitions are
-not finalized here. No findings, portraits or chart implementation exist yet.
+and report presentation within the PLAN's humanist requirements. Proxy groups
+and their edges are decided by Member 3 in
+[ADR 4](../docs/decisions/0004-proxy-groups.md); the edges are checked
+against the loaded data (ADR 4 D4).
+Uncertainty interpretation and analysis metric semantics still need agreement
+with Members 1 and 2; Member 3 proposes them
+([ADR 2](../docs/decisions/0002-analysis-scope.md)). The analyze stage and its
+report figures are implemented and tested on fixtures
+([ADR 5](../docs/decisions/0005-analysis-outputs.md)); no findings or portraits
+exist yet, because no real run has been analyzed.
 
 ## Manifest convention awaiting shared confirmation
 
@@ -343,10 +346,36 @@ development. Fixture embeddings and scores are mocked. Member 1 implemented
 the ingestion CLI, real-data preparation and loading, scale generation, shared
 runner, Airflow DAG and benchmark harnesses. The full-pipeline verifier requires
 all real stage entry points. The serving ledger/view and associated tests are
-shared contracts. Member 3 owns the publisher's staging, locking and empty-run
-policies.
+shared contracts. The publisher implements staging, locking and empty-run policy per
+[ADR 1](../docs/decisions/0001-publication.md). Analysis writes protected
+aggregates under `prismalake`.
 
 Member 3 declared the contract freeze above as project architect. Raise an
 objection on the matching audit issue and resolve it with every affected owner.
 Member 1 defaults need no additional approval of another member's internal
 implementation. Commit and push only as authorized by the current task.
+
+## Member 2 decisions (features and matching)
+
+Implemented with fixture tests; details in `stages/features/README.md` and
+`stages/match/README.md`.
+
+- **Features:** skill dictionary extraction (lighter replacement for Spark NLP),
+  word-based `unmapped_text_ratio`, heuristic `extraction_confidence` (a score,
+  not a probability), empty text = `[]`/0/0.0/0.0, MiniLM via its ONNX export,
+  model pinned to commit `fa97f6e7cb1a59073dff9e6b13e2715cf7475ac9`. Deleted
+  entities receive no features; each run recomputes all live entities.
+- **Ranking and ties (Issue #8):** proposed by Member 2, `final_score`
+  descending then `candidate_id` ascending, per `(run_id, job_id, matcher)`,
+  contiguous from 1, top 50, no padding; `final_score` rounded to 6 decimals.
+  Awaiting Member 3 confirmation for publish/analysis.
+- **Matcher selection (Issue #6):** optional `--matcher` flag. The stage CLI
+  runs all three without a selector. The serving runner passes `lsh` explicitly.
+- **Scoring:** weights semantic 0.5, skill 0.3, experience 0.2 in config;
+  missing components renormalized; `[score_low, score_high]` is a plausible
+  range, not a calibrated interval.
+- **Metadata access:** match joins feature `id` to raw tables for experience
+  and deletion at the raw snapshots pinned by features. The two successful
+  feature outputs are pinned separately. Matching shares these four inputs
+  across invocations. Retain the pins and completed match snapshots for the
+  agreed retry and analysis window.

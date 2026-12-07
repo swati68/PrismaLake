@@ -41,7 +41,8 @@ def check_raw(spark, config, phase, run_prefix):
         )
         expected_deleted = [entity == "jobs" and changed, *([False] * (count - 1))]
         require(
-            [row.is_deleted for row in rows] == expected_deleted, f"Unexpected {logical} tombstones"
+            [row.is_deleted for row in rows] == expected_deleted,
+            f"Unexpected {logical} soft-deleted rows",
         )
         if entity == "candidates":
             title = "Dataproc smoke updated" if changed else "Synthetic profile 1"

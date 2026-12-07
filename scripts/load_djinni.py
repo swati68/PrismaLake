@@ -57,7 +57,7 @@ def csv_batches(stream, columns, batch_size):
         yield "".join(lines), count
 
 
-def load_table(connection, target, definition, path, expected, stamp, batch_size, validate):
+def load_source_rows(connection, target, definition, path, expected, stamp, batch_size, validate):
     columns = list(definition["properties"])
     names = sql.SQL(", ").join(map(sql.Identifier, columns))
     (id_name,) = definition["x-primary-key"]
@@ -134,7 +134,7 @@ def load_dataset(connection, config, directory, mode, batch_size, *, validate=Fa
         )
         for logical, target in zip(TABLES, targets, strict=True):
             path = directory / f"{logical.split('.')[1]}.csv"
-            results[logical] = load_table(
+            results[logical] = load_source_rows(
                 connection,
                 target,
                 schema(logical),

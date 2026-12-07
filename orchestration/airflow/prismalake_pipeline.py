@@ -24,7 +24,7 @@ def prepare_task(**context):
     overrides = dag_run.conf or {}
     path = overrides.get("config", DEFAULT_PROFILE)
     if not isinstance(path, str):
-        raise ValueError("Airflow config must be a YAML profile under conf/")
+        raise TypeError("Airflow config must be a YAML profile under conf/")
     profile = (ROOT / path).resolve()
     if not profile.is_relative_to(ROOT / "conf") or profile.suffix != ".yaml":
         raise ValueError("Airflow config must be a YAML profile under conf/")

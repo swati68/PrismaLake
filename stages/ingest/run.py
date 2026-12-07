@@ -1,16 +1,13 @@
 """Run one standalone PostgreSQL-to-Iceberg ingestion attempt."""
 
-import argparse
-
+from common.cli import stage_argument_parser
 from common.config import load_config
 from common.spark import create_spark
 from stages.ingest.core import ingest
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", required=True)
-    parser.add_argument("--run-id", required=True)
+    parser = stage_argument_parser(__doc__)
     args = parser.parse_args()
     config = load_config(args.config)
     if config["scale"].get("source_warehouse"):

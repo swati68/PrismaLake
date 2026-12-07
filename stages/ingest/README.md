@@ -16,7 +16,7 @@ Existing incompatible schemas and partition specs are rejected before writes.
 - The initial read includes every row through the upper bound. Later reads
   include both ends of `[watermark - lookback, upper]` (300-second default
   lookback). A regressed upper bound fails the attempt.
-- The raw merge uses source IDs, keeps soft-deletion tombstones, and writes
+- The raw merge uses source IDs, keeps soft-deleted rows, and writes
   only new IDs or newer timestamps. Equal timestamps with different source
   payloads fail. Replayed identical or older rows keep their original
   `ingested_at`, `run_id`, and raw snapshot.

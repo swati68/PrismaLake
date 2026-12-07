@@ -6,6 +6,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from common.cli import validate_run_id
 from common.config import ROOT, load_config
 from scripts.pipeline_status import STAGES
 
@@ -19,14 +20,9 @@ UTILITIES = {
 }
 
 
-def validate_run_id(value):
-    if not isinstance(value, str) or not value.strip() or "\x00" in value:
-        raise ValueError("Run ID must be nonempty and contain no NUL character")
-    return value
-
-
 def entrypoint(root, stage):
-    return root / "stages" / stage / "run.py"
+    module = root / "analysis" if stage == "analyze" else root / "stages" / stage
+    return module / "run.py"
 
 
 def prepare_run(config_path, run_id, *, stage=None, root=ROOT, utility=False):
@@ -34,7 +30,7 @@ def prepare_run(config_path, run_id, *, stage=None, root=ROOT, utility=False):
     config = load_config(path, lake_only=True)
     validate_run_id(run_id)
     active = STAGES[1:] if config["scale"].get("source_warehouse") else STAGES
-    if stage is not None and stage not in active:
+    if stage is not None and stage not in (*active, "analyze"):
         raise ValueError(f"Stage {stage} cannot run with {path.name}")
     selected = [stage] if stage else list(active)
     if utility:
@@ -73,7 +69,8 @@ def spark_submit_command(plan):
                 command.extend([flag, value])
         for setting, variable in (
             ("PYTHONPATH", "PRISMALAKE_EXECUTOR_PYTHONPATH"),
-            ("PRISMALAKE_MODEL_PATH", "PRISMALAKE_MODEL_PATH"),
+            ("PRISMALAKE_EXECUTOR_MODEL_PATH", "PRISMALAKE_EXECUTOR_MODEL_PATH"),
+            ("PYSPARK_PYTHON", "PYSPARK_PYTHON"),
             ("HF_HUB_OFFLINE", "HF_HUB_OFFLINE"),
             ("TRANSFORMERS_OFFLINE", "TRANSFORMERS_OFFLINE"),
         ):
@@ -84,13 +81,13 @@ def spark_submit_command(plan):
     return command
 
 
-def stage_command(plan, stage, *, root=ROOT):
+def stage_command(plan, stage, *, root=ROOT, matcher=None):
     if stage not in plan["stages"]:
         raise ValueError(f"Stage {stage} is outside this run plan")
     script = entrypoint(root, stage)
     if not script.is_file():
         raise ValueError(f"Missing stage entry point: {script}")
-    return [
+    command = [
         *spark_submit_command(plan),
         str(script),
         "--config",
@@ -98,6 +95,9 @@ def stage_command(plan, stage, *, root=ROOT):
         "--run-id",
         plan["run_id"],
     ]
+    if stage == "match":
+        command.extend(["--matcher", matcher or "lsh"])
+    return command
 
 
 def submit(command, root):
@@ -109,17 +109,17 @@ def submit(command, root):
     subprocess.run(command, cwd=root, env=environment, check=True)
 
 
-def run_stage(plan, stage, *, root=ROOT):
-    command = stage_command(plan, stage, root=root)
+def run_stage(plan, stage, *, root=ROOT, matcher=None):
+    command = stage_command(plan, stage, root=root, matcher=matcher)
     print(f"Submitting {stage} for {plan['run_id']} with {plan['config']}", flush=True)
     submit(command, root)
 
 
-def run_pipeline(plan, *, retries=0, retry_delay=30, root=ROOT):
+def run_pipeline(plan, *, retries=0, retry_delay=30, root=ROOT, matcher=None):
     for stage in plan["stages"]:
         for attempt in range(retries + 1):
             try:
-                run_stage(plan, stage, root=root)
+                run_stage(plan, stage, root=root, matcher=matcher)
                 break
             except subprocess.CalledProcessError as error:
                 if attempt == retries:
@@ -134,9 +134,12 @@ def main():
     parser.add_argument("--run-id", required=True)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument(
-        "--stage", choices=STAGES, help="Run just this stage for diagnostics or recovery"
+        "--stage",
+        choices=(*STAGES, "analyze"),
+        help="Run just this stage for diagnostics or recovery",
     )
     selection.add_argument("--utility", choices=UTILITIES, help="Submit an existing Spark utility")
+    parser.add_argument("--matcher", choices=("lsh", "keyword", "exact"))
     parser.add_argument("--role", choices=("source", "serving"), default="source")
     parser.add_argument("--phase", choices=("initial", "delta", "retry"))
     parser.add_argument("--retries", type=int, default=0)
@@ -144,6 +147,8 @@ def main():
     args = parser.parse_args()
     if args.retries < 0 or args.retry_delay < 0:
         parser.error("Retry count and delay must be nonnegative")
+    if args.matcher and args.stage != "match":
+        parser.error("--matcher requires --stage match")
     try:
         plan = prepare_run(args.config, args.run_id, stage=args.stage, utility=bool(args.utility))
         if args.utility:
@@ -168,7 +173,9 @@ def main():
                 ROOT,
             )
         else:
-            run_pipeline(plan, retries=args.retries, retry_delay=args.retry_delay)
+            run_pipeline(
+                plan, retries=args.retries, retry_delay=args.retry_delay, matcher=args.matcher
+            )
     except (ValueError, FileNotFoundError) as error:
         parser.exit(1, f"{error}\n")
     except subprocess.CalledProcessError as error:

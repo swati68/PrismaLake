@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prismalake.local/contracts/prismalake.analysis_visibility",
+  "title": "prismalake.analysis_visibility",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "matcher": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "lsh",
+        "keyword",
+        "exact"
+      ]
+    },
+    "proxy": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "enum": [
+        "experience",
+        "category",
+        "profile_length",
+        "english_level"
+      ]
+    },
+    "proxy_group": {
+      "type": "string",
+      "x-spark-type": "STRING",
+      "minLength": 1
+    },
+    "pool_candidates": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "pool_share": {
+      "type": "number",
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "slots": {
+      "type": "integer",
+      "x-spark-type": "BIGINT",
+      "minimum": 0
+    },
+    "slot_share": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "visibility_ratio": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0
+    },
+    "job_share": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "visibility_ratio_vs_jobs": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-spark-type": "DOUBLE",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "run_id",
+    "matcher",
+    "proxy",
+    "proxy_group",
+    "pool_candidates",
+    "pool_share",
+    "slots",
+    "slot_share",
+    "visibility_ratio",
+    "job_share",
+    "visibility_ratio_vs_jobs"
+  ],
+  "x-primary-key": [
+    "run_id",
+    "matcher",
+    "proxy",
+    "proxy_group"
+  ],
+  "x-unique-keys": [],
+  "x-partition-by": [],
+  "x-write-mode": "merge"
+}
