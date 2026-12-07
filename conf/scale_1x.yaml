@@ -1,0 +1,5 @@
+extends: dataproc.yaml
+catalog:
+  warehouse: ${DATAPROC_ICEBERG_WAREHOUSE_1X}
+scale:
+  source_warehouse: ${DATAPROC_ICEBERG_WAREHOUSE}

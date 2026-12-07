@@ -8,6 +8,7 @@ from helpers import as_json
 
 from common.config import ROOT, load_config
 from common.contracts import read_jsonl, spark_rows, spark_schema, validate_rows
+from common.matching_config import validate_weights
 from common.run_logging import RunMetrics
 from stages.match import run
 
@@ -32,7 +33,7 @@ def lake(spark, monkeypatch):
             return result
         return frames[logical]
 
-    def replace_rows(dataframe, _config, logical, filters):
+    def replace_rows(dataframe, _config, logical, filters, **options):
         assert logical == "lake.matches"
         written[filters["run_id"], filters["matcher"]] = dataframe.persist()
 
@@ -46,6 +47,12 @@ def lake(spark, monkeypatch):
     monkeypatch.setattr(run, "replace_rows", replace_rows)
     monkeypatch.setattr(run, "log_run", log_run)
     monkeypatch.setattr(run, "current_snapshot_id", lambda *args: None)
+    monkeypatch.setattr(run, "match_commit", lambda *args: None)
+    monkeypatch.setattr(run, "run_manifest", lambda *args: events)
+    monkeypatch.setattr(
+        run, "successful_matchers", lambda manifest: {event[2] for event in manifest}
+    )
+    monkeypatch.setattr(run, "read_input_snapshots", lambda *_: {name: None for name in TABLES})
     monkeypatch.setattr(run, "create_spark", lambda *args: spark)
     monkeypatch.setattr(spark, "stop", lambda: None)
     return written, events
@@ -89,18 +96,19 @@ def test_single_matcher_flag_writes_only_its_slice(lake, monkeypatch):
 
 
 def test_rerun_replaces_the_slice_with_identical_rankings(lake, monkeypatch):
-    written, _ = lake
+    written, events = lake
     run_stage(monkeypatch, "--matcher", "exact")
     first = sorted(
-        (r.job_id, r.candidate_id, r.rank, r.final_score)
+        (r.job_id, r.candidate_id, r.rank, r.final_score, r.computed_at)
         for r in written["fixture-v1", "exact"].collect()
     )
     run_stage(monkeypatch, "--matcher", "exact")
     second = sorted(
-        (r.job_id, r.candidate_id, r.rank, r.final_score)
+        (r.job_id, r.candidate_id, r.rank, r.final_score, r.computed_at)
         for r in written["fixture-v1", "exact"].collect()
     )
     assert first == second
+    assert [event[2] for event in events] == ["exact"]
 
 
 def test_config_weights_are_set():
@@ -112,4 +120,4 @@ def test_config_weights_are_set():
             "LOCAL_POSTGRES_PASSWORD": "x",
         },
     )
-    assert run.validate_weights(config["matching"]["weights"])
+    assert validate_weights(config["matching"]["weights"])

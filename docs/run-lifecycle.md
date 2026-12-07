@@ -6,9 +6,9 @@ serving tables, and how each stage behaves on failure and retry. It is written
 for all three members and their agents. It summarizes and does not replace the
 approved [PLAN](PLAN.pages) ([readable export](PLAN.txt)), the
 [root instructions](../AGENTS.md) or the decision status in
-[ASSUMPTIONS](../contracts/ASSUMPTIONS.md). Publish (Section 6) and analyze
-are implemented and tested on fixtures. Ingest, features, match and the DAG are
-not merged yet; the steps for them describe intended behavior.
+[ASSUMPTIONS](../contracts/ASSUMPTIONS.md). Ingest, features, matching,
+publication, analysis and the thin DAG have implementation entry points.
+Independent fixture checks and integrated runs provide separate evidence.
 
 ## 1. Purpose and status legend
 
@@ -32,7 +32,7 @@ freeze.
 - **Run.** One logical pass of the pipeline over one set of inputs, identified
   by one `run_id`. Each stage is keyed by `run_id` and is safe to rerun.
   *[PLAN]* The format and generator of `run_id` values are *[Open (Member 1)]*.
-- **`run_id`.** The nonempty string passed to every stage as `--run-id` and
+- **`run_id`.** The identifier passed to every stage as `--run-id` and
   written into `lake.candidates`, `lake.jobs`, the feature tables,
   `lake.matches`, `lake.run_manifest`, `prismalake.matches` and
   `prismalake.published_runs`. *[PLAN]* for the lake and serving fields; the
@@ -54,9 +54,10 @@ freeze.
   stage owners]*
 - **Manifest event.** One row appended to `lake.run_manifest` with timing, row
   counts, executor count and status. Every stage appends one. *[PLAN]* The
-  current helper `common.run_logging.log_run` appends exactly one terminal
-  `SUCCEEDED` or `FAILED` event per attempt and never updates old rows; a hard
-  process death can leave no event, so absence never means success.
+  current helper `common.run_logging.log_run` appends one terminal
+  `SUCCEEDED` or `FAILED` event when a valid measurement and the lake are
+  available. It emits a driver diagnostic if the append cannot be confirmed.
+  A hard process death can leave no event, so absence never means success.
   *[Proposed — confirm with all stage owners]*
 - **Succeeded.** A stage attempt that completed its writes and appended a
   `SUCCEEDED` manifest event. Pipeline success lives in `lake.run_manifest`.
@@ -72,8 +73,7 @@ freeze.
 
 ## 3. End-to-end order
 
-1. The orchestrator (Airflow DAG or plain Dataproc run script, both to be
-   implemented by Member 1) chooses a new `run_id` r and a config file
+1. The Airflow DAG or plain Dataproc runner uses a logical `run_id` r and a config file
    `conf/<env>.yaml`. *[PLAN]*
 2. **Ingest** reads changed rows of `app.candidates` and `app.jobs` over JDBC,
    merges them into `lake.candidates` and `lake.jobs`, advances
@@ -166,11 +166,14 @@ spark-submit stages/<stage>/run.py --config conf/<env>.yaml --run-id <id>
 Analysis lives in `analysis/`. Its entry point is `analysis/run.py`, with the
 same `--config` and `--run-id` arguments as every stage. *[Decided (Member 3)]*
 in [ADR 2](decisions/0002-analysis-scope.md). Airflow only calls entry points and holds no
-business logic. *[PLAN]* Schedule interval, retry counts and backfill policy are
-*[Open (Member 1)]*.
+business logic. *[PLAN]* The DAG defaults to manual scheduling
+with catchup disabled and one automatic ingestion retry. A new CLI run ID
+accepts 1–128 ASCII letters, digits, hyphens or underscores. See the
+[orchestration commands](team-handoff.md#run-the-pipeline).
 
-**Three matcher tasks.** *[Proposed by Member 3 — confirm with Member 2 (match)
-and Member 1 (orchestration)]* Rationale:
+**Matcher submission.** Airflow and the default shared runner submit LSH
+for serving. Submit keyword and exact separately for evaluation and run
+analysis after the selected matcher attempts finish. Rationale:
 
 - Failure isolation and retry granularity at scale: a failed keyword or exact
   baseline does not force recomputation of LSH matches for ~230K candidates ×
@@ -250,12 +253,11 @@ baseline runs on a deterministic job sample (`matching.baseline_job_sample`).
   features keyed by `(run_id, id)`, append the event. Key *[Proposed — confirm
   with Members 1 and 2]*; pinning *[Proposed — confirm with Members 1 and 2]*.
 - **Rerun/retry:** a retry under the same `run_id` must not duplicate rows;
-  completed run outputs are treated as immutable. *[Proposed — confirm with all
-  stage owners]* Preprocessing, extraction, missing-text handling, incremental
-  versus full recomputation, and whether deleted records receive features are
-  *[Open (Member 2)]*.
+  feature inputs and outputs are tagged in Iceberg per run. Each feature table
+  commits separately using row-level MERGE. A retry reuses pinned inputs and
+  skips committed outputs. Feature completion is published through the manifest.
 - **Manifest event:** `stage = 'features'`, `input_snapshot_id` the raw
-  candidates snapshot. *[Proposed — confirm with all stage owners]*
+  candidates snapshot. *[Decided (Members 2 and 3)]* ([issue #39](https://github.com/swati68/PrismaLake/issues/39)).
 
 ### 5.3 Match (Member 2)
 
@@ -278,8 +280,10 @@ baseline runs on a deterministic job sample (`matching.baseline_job_sample`).
   Parameters, formula, weights (`matching.weights` is null today), missingness
   and range construction are *[Open (Member 2)]*.
 - **Rerun/retry:** a retry replaces only its own slice in one Iceberg commit and
-  never touches another matcher's rows; a completed slice is immutable.
-  *[Proposed — confirm with Members 1 and 2]*
+  never touches another matcher's rows. The match commit records completion in
+  its snapshot summary, including for an empty slice. A retry repairs a missing
+  manifest event or returns if success is already recorded. Use a new run ID
+  for recomputation. Serialize concurrent attempts of the same stage or slice.
 - **Manifest event:** `stage = 'match'`, one per matcher task,
   `input_snapshot_id` the `candidate_features` snapshot. *[Proposed — confirm
   with all stage owners]* Each event sets `matcher` to its matcher, which

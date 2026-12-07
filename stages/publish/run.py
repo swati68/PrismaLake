@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import psycopg
 
+from common.cli import stage_argument_parser
 from common.config import load_config
 from common.digest import compute_run_digest
 from common.run_logging import log_run
@@ -111,10 +112,7 @@ def _discard_after_failure(config: dict, attempt_id: str, error: Exception) -> N
 
 
 def parse_arguments(argv=None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--config", required=True, help="Environment config, e.g. conf/local.yaml")
-    parser.add_argument("--run-id", required=True, type=_non_empty, help="Run to publish")
-    return parser.parse_args(argv)
+    return stage_argument_parser(__doc__.splitlines()[0]).parse_args(argv)
 
 
 def main(argv=None) -> None:
@@ -137,12 +135,6 @@ def main(argv=None) -> None:
             }
         )
     )
-
-
-def _non_empty(value: str) -> str:
-    if not value.strip():
-        raise argparse.ArgumentTypeError("run_id must not be empty")
-    return value
 
 
 if __name__ == "__main__":

@@ -4,7 +4,9 @@ import pytest
 from helpers import CANDIDATE_SCHEMA, JOB_SCHEMA, as_json, unit
 
 from common.contracts import validate_rows
-from stages.match.core import sample_jobs, score_and_rank, to_contract, validate_weights
+from common.evaluation import sample_jobs
+from common.matching_config import validate_weights
+from stages.match.core import score_and_rank, to_contract
 
 WEIGHTS = {"semantic": 0.5, "skill": 0.3, "experience": 0.2}
 ALL = ("semantic", "skill", "experience")

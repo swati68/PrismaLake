@@ -1,0 +1,4 @@
+extends: dataproc.yaml
+postgres:
+  # Source-only operations do not require the serving writer's credentials.
+  serving: null

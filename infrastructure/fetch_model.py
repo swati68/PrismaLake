@@ -1,8 +1,8 @@
 """Download the revision-pinned all-MiniLM-L6-v2 ONNX export at image build.
 
 Pinned to one immutable Hugging Face commit. ``onnx/model.onnx`` is also
-checked against the SHA-256 Hugging Face publishes for it; the small JSON files
-are pinned by the commit only (no separate digest is published for them).
+checked against the published SHA-256. The pinned tokenizer and module files
+are checked against their recorded SHA-256 values too.
 """
 
 import hashlib
@@ -16,8 +16,8 @@ REVISION = "fa97f6e7cb1a59073dff9e6b13e2715cf7475ac9"
 TARGET = Path(sys.argv[1] if len(sys.argv) > 1 else "/opt/prismalake/models/all-MiniLM-L6-v2")
 FILES = {
     "onnx/model.onnx": "6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452",
-    "tokenizer.json": None,
-    "modules.json": None,
+    "tokenizer.json": "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037",
+    "modules.json": "84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf",
 }
 
 
@@ -37,7 +37,7 @@ def download(path: str) -> bytes:
 for relative, expected in FILES.items():
     data = download(relative)
     actual = hashlib.sha256(data).hexdigest()
-    if expected is not None and actual != expected:
+    if actual != expected:
         raise RuntimeError(f"Model checksum mismatch for {relative}")
     destination = TARGET / relative
     destination.parent.mkdir(parents=True, exist_ok=True)

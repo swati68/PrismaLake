@@ -1,4 +1,13 @@
 version: 1
+postgres:
+  source:
+    jdbc:
+      fetchsize: ${PRISMALAKE_SOURCE_JDBC_FETCHSIZE:-1000}
+      num_partitions: ${PRISMALAKE_SOURCE_JDBC_PARTITIONS:-1}
+  serving:
+    jdbc:
+      fetchsize: ${PRISMALAKE_SERVING_JDBC_FETCHSIZE:-1000}
+      num_partitions: ${PRISMALAKE_SERVING_JDBC_PARTITIONS:-1}
 catalog:
   name: prismalake
   namespace: lake
@@ -30,7 +39,6 @@ ingestion:
   safety_lag_seconds: 60
 scale:
   factor: 1
-  synthetic_direct_to_lake: false
 features:
   model_name: sentence-transformers/all-MiniLM-L6-v2
   embedding_dimensions: 384
@@ -42,8 +50,8 @@ matching:
     semantic: 0.5
     skill: 0.3
     experience: 0.2
-  # Keyword and exact baselines run on this many jobs (deterministic hash
-  # sample); null = all jobs. LSH always runs on every job. B4 compares on it.
+  # Keyword and exact use the same deterministic cohort, capped at 1000 jobs.
+  # Serving LSH covers every job; evaluation compares it only on this cohort.
   baseline_job_sample: 1000
   # MLlib BucketedRandomProjectionLSH over unit embeddings; tuned for B4.
   lsh:

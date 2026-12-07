@@ -16,10 +16,19 @@ from pyspark.sql import functions as sf
 
 from common.cli import stage_argument_parser
 from common.config import load_config
+from common.evaluation import sample_jobs
+from common.run_inputs import (
+    features_completed,
+    pin_snapshot,
+    pinned_snapshot,
+    run_manifest,
+    run_tag,
+    successful_matchers,
+)
 from common.run_logging import log_run
 from common.spark import create_spark
-from common.tables import current_snapshot_id, read_table, replace_rows
-from stages.match.core import sample_jobs, score_and_rank, to_contract, validate_weights
+from common.tables import current_snapshot_id, match_commit, read_table, replace_rows
+from stages.match.core import score_and_rank, to_contract
 from stages.match.matchers.registry import MATCHERS
 
 INPUT_TABLES = ("lake.candidate_features", "lake.job_features", "lake.candidates", "lake.jobs")
@@ -53,64 +62,146 @@ def read_live_features(spark, config, run_id: str, snapshots: dict, entity: str)
     )
 
 
-def run_matcher(spark, config, run_id: str, matcher, jobs, candidates, snapshot_id) -> None:
+def read_input_snapshots(spark, config, run_id, manifest):
+    pins = {name: pinned_snapshot(spark, config, name, run_id) for name in INPUT_TABLES}
+    if features_completed(manifest):
+        if all(value is not None for value in pins.values()):
+            ensure_configured_pins(config, pins)
+            return pins
+        if set(INPUT_TABLES) <= config["inputs"]["snapshots"].keys():
+            return {
+                name: pin_snapshot(spark, config, name, run_id, use_configured=True)
+                for name in INPUT_TABLES
+            }
+        raise ValueError("Completed legacy features require four explicit inputs.snapshots")
+    if config["environment"] != "local" or not is_fixture_run(spark, config, run_id):
+        raise ValueError(f"Features for {run_id} have not completed")
+    return {
+        name: pin_snapshot(spark, config, name, run_id, use_configured=True)
+        for name in INPUT_TABLES
+    }
+
+
+def ensure_configured_pins(config, pins):
+    for name, configured in config["inputs"]["snapshots"].items():
+        if name in pins and pins[name] != configured:
+            raise ValueError(f"Configured snapshot for {name} conflicts with the features pin")
+
+
+def is_fixture_run(spark, config, run_id):
+    for name in INPUT_TABLES[:2]:
+        rows = read_table(spark, config, name).where(sf.col("run_id") == run_id)
+        versions = {row.model_version for row in rows.select("model_version").distinct().take(2)}
+        if versions != {"synthetic-onehot-fixture-v1"}:
+            return False
+    return True
+
+
+def write_matches(spark, config, run_id, matcher, jobs, candidates, marker, base_snapshot):
     settings = config["matching"]
-    weights = validate_weights(settings.get("weights"))
+    if matcher.uses_job_sample:
+        jobs = sample_jobs(jobs, settings["baseline_job_sample"])
+    if jobs.limit(1).count() and candidates.limit(1).count():
+        pairs = matcher.generate_pairs(jobs, candidates, settings).persist()
+        try:
+            rows_in = pairs.count()
+            ranked = score_and_rank(
+                pairs,
+                jobs,
+                candidates,
+                weights=settings["weights"],
+                used=matcher.components,
+                top_k=settings["top_k"],
+            )
+            rows = to_contract(
+                ranked,
+                run_id=run_id,
+                matcher=matcher.name,
+                used=matcher.components,
+                computed_at=datetime.now(UTC),
+            ).persist()
+            try:
+                rows_out = rows.count()
+                commit_matches(
+                    config, run_id, matcher.name, marker, rows, rows_in, rows_out, base_snapshot
+                )
+            finally:
+                rows.unpersist()
+        finally:
+            pairs.unpersist()
+    else:
+        rows_in = rows_out = 0
+        rows = read_table(spark, config, "lake.matches").limit(0)
+        commit_matches(config, run_id, matcher.name, marker, rows, rows_in, rows_out, base_snapshot)
+    return rows_in, rows_out
+
+
+def commit_matches(config, run_id, matcher, marker, rows, rows_in, rows_out, base_snapshot):
+    replace_rows(
+        rows,
+        config,
+        "lake.matches",
+        {"run_id": run_id, "matcher": matcher},
+        base_snapshot=base_snapshot,
+        summary={
+            "prismalake.match_slice": marker,
+            "prismalake.rows_in": rows_in,
+            "prismalake.rows_out": rows_out,
+            "prismalake.baseline_job_sample": config["matching"]["baseline_job_sample"],
+        },
+    )
+
+
+def run_matcher(spark, config, run_id, matcher, jobs, candidates, snapshot_id) -> None:
+    marker = f"{run_tag(run_id)}_{matcher.name}"
     with log_run(
         spark, config, run_id, "match", input_snapshot_id=snapshot_id, matcher=matcher.name
     ) as metrics:
-        matcher_jobs = sample_jobs(jobs, settings.get("baseline_job_sample"))
-        if not matcher.uses_job_sample:
-            matcher_jobs = jobs
-        pairs = matcher.generate_pairs(matcher_jobs, candidates, settings).persist()
-        metrics.rows_in = pairs.count()
-        ranked = score_and_rank(
-            pairs,
-            matcher_jobs,
-            candidates,
-            weights=weights,
-            used=matcher.components,
-            top_k=int(settings["top_k"]),
-        )
-        rows = to_contract(
-            ranked,
-            run_id=run_id,
-            matcher=matcher.name,
-            used=matcher.components,
-            computed_at=datetime.now(UTC),
-        )
-        replace_rows(rows, config, "lake.matches", {"run_id": run_id, "matcher": matcher.name})
-        metrics.rows_out = (
-            read_table(spark, config, "lake.matches")
-            .where((sf.col("run_id") == run_id) & (sf.col("matcher") == matcher.name))
-            .count()
-        )
-        pairs.unpersist()
+        base_snapshot = current_snapshot_id(spark, config, "lake.matches")
+        committed = match_commit(spark, config, "lake.matches", marker)
+        if committed is None:
+            metrics.rows_in, metrics.rows_out = write_matches(
+                spark, config, run_id, matcher, jobs, candidates, marker, base_snapshot
+            )
+        else:
+            metrics.rows_in = int(committed["prismalake.rows_in"])
+            metrics.rows_out = int(committed["prismalake.rows_out"])
+
+
+def run_matching(spark, config, run_id, selected):
+    manifest = run_manifest(spark, config, run_id)
+    completed = successful_matchers(manifest)
+    pending = [matcher for matcher in selected if matcher.name not in completed]
+    if not pending:
+        return
+    snapshots = read_input_snapshots(spark, config, run_id, manifest)
+    jobs = read_live_features(spark, config, run_id, snapshots, "jobs")
+    candidates = read_live_features(spark, config, run_id, snapshots, "candidates")
+    try:
+        for matcher in pending:
+            run_matcher(
+                spark,
+                config,
+                run_id,
+                matcher,
+                jobs,
+                candidates,
+                snapshots["lake.candidate_features"],
+            )
+    finally:
+        jobs.unpersist()
+        candidates.unpersist()
 
 
 def main() -> None:
     parser = stage_argument_parser(__doc__)
     parser.add_argument("--matcher", choices=sorted(MATCHERS), help="Run one matcher only")
     args = parser.parse_args()
-    config = load_config(args.config)
+    config = load_config(args.config, lake_only=True)
     selected = [MATCHERS[args.matcher]] if args.matcher else list(MATCHERS.values())
     spark = create_spark(config, f"PrismaLake match {args.run_id}")
     try:
-        snapshots = {name: current_snapshot_id(spark, config, name) for name in INPUT_TABLES}
-        jobs = read_live_features(spark, config, args.run_id, snapshots, "jobs")
-        candidates = read_live_features(spark, config, args.run_id, snapshots, "candidates")
-        if jobs.limit(1).count() == 0 or candidates.limit(1).count() == 0:
-            raise SystemExit(f"No features for run {args.run_id}; run the features stage first")
-        for matcher in selected:
-            run_matcher(
-                spark,
-                config,
-                args.run_id,
-                matcher,
-                jobs,
-                candidates,
-                snapshots["lake.candidate_features"],
-            )
+        run_matching(spark, config, args.run_id, selected)
     finally:
         spark.stop()
 

@@ -44,29 +44,6 @@ OUTPUT_COLUMNS = (
 )
 
 
-def validate_weights(weights) -> dict[str, float]:
-    if not isinstance(weights, dict) or set(weights) != set(COMPONENTS):
-        raise ValueError(f"matching.weights must set exactly {COMPONENTS}")
-    values = {name: float(weights[name]) for name in COMPONENTS}
-    if any(value < 0 for value in values.values()) or sum(values.values()) <= 0:
-        raise ValueError("matching.weights must be nonnegative with a positive total")
-    return values
-
-
-def sample_jobs(jobs, max_jobs: int | None):
-    """Deterministic job sample for baselines: lowest hash of job_id first."""
-    if max_jobs is None:
-        return jobs
-    if int(max_jobs) < 1:
-        raise ValueError("baseline_job_sample must be positive or null")
-    order = Window.orderBy(sf.xxhash64("job_id"), "job_id")
-    return (
-        jobs.withColumn("_order", sf.row_number().over(order))
-        .where(sf.col("_order") <= int(max_jobs))
-        .drop("_order")
-    )
-
-
 def _dot(left: str, right: str):
     return sf.aggregate(
         sf.zip_with(left, right, lambda x, y: x * y), sf.lit(0.0), lambda a, x: a + x

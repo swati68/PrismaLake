@@ -35,6 +35,8 @@ def test_preflight_uses_only_inspection_commands(monkeypatch, capsys):
         not any(word in {"-mkdir", "-put", "-rm", "-chmod"} for word in command)
         for command in commands
     )
-    assert all(
-        command[3] in {"-r", "-w"} for command in commands if command[1:3] == ["dfs", "-test"]
-    )
+    hdfs_tests = [command for command in commands if command[0] == "hdfs" and "-test" in command]
+    assert hdfs_tests
+    for command in hdfs_tests:
+        flags = {arg for arg in command if arg.startswith("-")} - {"-test"}
+        assert flags in ({"-r"}, {"-w"})

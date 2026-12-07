@@ -109,9 +109,19 @@ def count_slots_outside_pool(matches, pool) -> int:
     return matches.join(pool.select("candidate_id"), "candidate_id", "left_anti").count()
 
 
-def matcher_shift(long_groups, matches, *, semantic=SEMANTIC_MATCHER, keyword=KEYWORD_MATCHER):
+def matcher_shift(
+    long_groups,
+    matches,
+    *,
+    semantic=SEMANTIC_MATCHER,
+    keyword=KEYWORD_MATCHER,
+    completed_matchers=(),
+    available_matchers=None,
+):
     """Per proxy group: candidates in some top 50 of both matchers, only one, or neither."""
-    present = {row["matcher"] for row in matches.select("matcher").distinct().collect()}
+    if available_matchers is None:
+        available_matchers = {row.matcher for row in matches.select("matcher").distinct().collect()}
+    present = set(available_matchers) | set(completed_matchers)
     for matcher in (semantic, keyword):
         if matcher not in present:
             raise MissingMatcherError(matcher)

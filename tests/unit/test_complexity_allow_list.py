@@ -1,4 +1,4 @@
-"""Ruff C901 exemptions: today's three functions, a list that may only shrink."""
+"""Ruff C901 exemptions: a list that may only shrink."""
 
 import ast
 import re
@@ -14,7 +14,6 @@ from common.config import ROOT
 ALLOWED_COMPLEX_FUNCTIONS = frozenset(
     {
         ("common/config.py", "load_config"),
-        ("scripts/render_contracts.py", "render"),
         ("scripts/validate_fixtures.py", "validate_fixtures"),
     }
 )

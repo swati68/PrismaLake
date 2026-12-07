@@ -35,17 +35,22 @@ Implemented: SQL/JSON contracts, deterministic synthetic fixtures, shared config
 Spark/JDBC/table/UTC/run-logging helpers, pinned local Docker services, tests,
 GitHub Actions and read-only Dataproc preflight tooling.
 
+Member 1 also implements ingestion, Djinni preparation/loading, Iceberg scale
+generation, the shared runner, thin Airflow DAG, benchmark tooling, and the
+standalone Dataproc deployment bundle. The canonical local project uses the
+seed-42, 200-candidate/200-job Djinni sample in a dedicated database and isolated
+warehouse roots. [Local commands](docs/team-handoff.md#canonical-local-djinni-run)
+cover preparation, execution, and inspection.
+
 Implemented by Member 3, tested on fixtures only: the publish stage
 (`stages/publish/`) and the run digest (`common/digest.py`), see
 [ADR 1](docs/decisions/0001-publication.md); the analyze stage
 (`analysis/run.py`), its PostgreSQL analysis tables and the report figures, see
 [ADR 4](docs/decisions/0004-proxy-groups.md) and
 [ADR 5](docs/decisions/0005-analysis-outputs.md).
-
-Pending: actual ingestion, NLP/features, model loading, matching/scoring,
-scale generation, benchmark harness, Airflow DAGs, a real 1x run, humanist
-findings and portraits. Seeded outputs are interface examples, not an end-to-end stage run
-or performance evidence. Do not add business logic during an onboarding-only task.
+Member 2 implements distributed MiniLM features and all three matchers.
+Dataproc end-to-end evidence and the full benchmarks are pending. Use recorded
+manifests and benchmark fingerprints when reporting performance.
 
 ## Architecture and stage interfaces
 
@@ -69,7 +74,7 @@ implementation, even between features and matching
 (`tests/unit/test_stage_boundaries.py`). Put reusable infrastructure
 in `common/`. Each stage accepts a `run_id`, is safely rerunnable, runs independently
 and appends timing/counts to `lake.run_manifest`. Airflow holds no business logic.
-The required future stage CLI is:
+The required stage CLI is:
 
 ```sh
 spark-submit stages/<stage>/run.py --config conf/<env>.yaml --run-id <id>
@@ -85,18 +90,23 @@ entry-point filename is not specified by the PLAN.
 - Spark/PySpark/Spark SQL/JDBC/MLlib; Iceberg on **Hadoop HDFS on NYU Dataproc**.
 - Initial `all-MiniLM-L6-v2` embeddings: normalized 384-dimensional arrays,
   distributed through `mapInPandas`, model loaded once per executor. A driver
-  Python loop does not meet the PLAN. No model is installed by this foundation.
-- Airflow for scheduling/dependencies/backfills; a plain Dataproc run script is
-  also planned. NYU JupyterHub supports exploration and analysis notebooks.
+  Python loop does not meet the PLAN. The local image includes the pinned
+  ONNX export. Dataproc uses the approved localized model archive.
+- Airflow for scheduling, dependencies and backfills. The shared runner
+  submits stages directly to Dataproc in YARN client mode. Remote Airflow waits
+  for standalone Dataproc success. NYU JupyterHub supports exploration and analysis.
 - Docker Compose for local fixtures; pytest and GitHub Actions for checks.
 
-README records exact local pins. The local HadoopCatalog uses the persistent
-`file:///warehouse` volume and Spark `local[2]`; it does not replace Dataproc/HDFS.
-Local success does not verify cluster versions. Member 1 must inspect Spark/Scala,
-Python/Java/Hadoop, HDFS permissions, compatible jars and network/download policy
-before aligning local dependencies and running remotely. Members 2/3 verify their
-model/executor and serving/analysis requirements. Supabase capacity is unverified.
-Use the PLAN's conditional connectivity/download/subset fallbacks only as needed.
+README records exact local pins. The Spark runtime aligns with the verified
+Dataproc Spark, Scala, Python, Java major and JDBC versions. The local HadoopCatalog
+defaults to `/warehouse/local/source` on the persistent `/warehouse` volume
+and uses Spark `local[2]`. The
+[Dataproc runbook](docs/dataproc.md) records the manually verified runtime,
+Iceberg and JDBC component setup, and the approved PostgreSQL-on-master
+deployment path. Member 1 still verifies master database access from workers,
+roles, capacity, and standalone stage runs. Members 2 and 3 verify their
+distributed model and serving dependencies. Supabase is the optional hosted
+demo and its project capacity is still unverified.
 
 Infrastructure comes from `conf/local.yaml`, `dataproc.yaml`, `supabase.yaml` and
 10x/100x overlays. Use `common.config.load_config`; inject connections, catalog,
@@ -159,8 +169,8 @@ ASSUMPTIONS.md is the decision-status reference:
   [ADR 1](docs/decisions/0001-publication.md). Open: post-publication deletion
   visibility, refresh interval, recompute scope and the other open items in
   [run lifecycle](docs/run-lifecycle.md).
-- **Remote verification:** actual Dataproc compatibility, operational settings,
-  model distribution and Supabase access/capacity.
+- **Remote verification:** PostgreSQL-on-master permissions and reachability,
+  HDFS capacity, distributed Python/model, and standalone end-to-end execution.
 
 An implemented validator or passing test does not establish teammate approval.
 Before freeze, affected owners confirm unspecified shared interfaces; after
@@ -216,7 +226,8 @@ by a failing case in `tests/lint-cases/`; see
 
 ## Development, security and integration
 
-Use feature branches and PRs; reviews are optional, passing CI is required. Agent-created branches
+Use feature branches and PRs with at least one reviewer, as the PLAN specifies.
+Passing CI is required. Agent-created branches
 use `codex/` unless instructed otherwise. Follow README's branch/PR workflow and
 report blockers as GitHub Issues when authorized. Commit/push only when authorized
 by the current task. Do not overwrite teammate work or force-push shared branches.
@@ -243,6 +254,10 @@ Keep raw/scale datasets, models/caches, lake files, volumes and runtime state ou
 of Git. Record code/config/data/model versions, run IDs, input snapshots and
 actual counts/timings; distinguish synthetic scale runs, cached embeddings,
 extrapolation and failed runs from measured complete-pipeline results.
+
+Reuse the canonical `prismalake` Compose project. Isolate fixture/regression
+databases and warehouse paths, retain useful run evidence, and obtain approval
+before removing existing containers, volumes, warehouses or datasets.
 
 The PLAN uses Djinni English recruitment data: about 230K candidates × 142K jobs
 (~3×10¹⁰ pairs). Its ~150K job source corpus differs from the 141,897-record English

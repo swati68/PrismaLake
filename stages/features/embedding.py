@@ -36,8 +36,8 @@ def mean_pool_and_normalize(token_embeddings, attention_mask) -> np.ndarray:
     counts = np.clip(mask.sum(axis=1), 1e-9, None)
     pooled = summed / counts
     norms = np.linalg.norm(pooled, axis=1, keepdims=True)
-    if np.any(norms == 0):
-        raise ValueError("Cannot normalize a zero embedding")
+    if not np.isfinite(norms).all() or np.any(norms == 0):
+        raise ValueError("Cannot normalize a zero or non-finite embedding")
     return pooled / norms
 
 

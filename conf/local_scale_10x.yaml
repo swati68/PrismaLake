@@ -1,0 +1,5 @@
+extends: local_scale_1x.yaml
+catalog:
+  warehouse: ${PRISMALAKE_LOCAL_WAREHOUSE_10X:-file:///tmp/prismalake-warehouse-10x}
+scale:
+  factor: 10

@@ -32,19 +32,23 @@ from analysis.proxy_groups import (
     to_long,
 )
 from analysis.results import write_results
+from common.cli import stage_argument_parser
 from common.config import load_config
+from common.evaluation import sample_jobs
+from common.run_inputs import pinned_snapshot, run_tag, successful_matchers
 from common.run_logging import log_run
 from common.spark import create_spark
-from common.tables import current_snapshot_id, read_table
+from common.tables import current_snapshot_id, match_commit, read_table
 
 INPUT_TABLES = (
     "lake.candidates",
     "lake.jobs",
     "lake.candidate_features",
+    "lake.job_features",
     "lake.matches",
     "lake.run_manifest",
 )
-_RUN_SCOPED = ("lake.candidate_features", "lake.matches", "lake.run_manifest")
+_RUN_SCOPED = ("lake.candidate_features", "lake.job_features", "lake.matches", "lake.run_manifest")
 _UTC_TEXT = "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX"
 CANDIDATES_FROM_FEATURES_EVENT = "features_event"
 CANDIDATES_FROM_CURRENT = "current"
@@ -88,6 +92,10 @@ def pin_snapshots(spark, config: dict, run_id: str) -> tuple[dict, str]:
     snapshots["lake.candidates"], candidates_source = resolve_candidates_snapshot(
         manifest, snapshots["lake.candidates"]
     )
+    for logical in ("lake.jobs", "lake.candidate_features", "lake.job_features"):
+        pin = pinned_snapshot(spark, config, logical, run_id)
+        if pin is not None:
+            snapshots[logical] = pin
     return snapshots, candidates_source
 
 
@@ -169,7 +177,9 @@ def compute_results(
             "prismalake.analysis_information_loss": loss_summary,
             "prismalake.analysis_loss_histogram": loss_histogram,
             "prismalake.analysis_visibility": visibility(long_groups, matches, inputs["lake.jobs"]),
-            "prismalake.analysis_matcher_shift": matcher_shift(long_groups, matches),
+            "prismalake.analysis_matcher_shift": compare_matchers(
+                config, inputs, long_groups, run_id
+            ),
         }
         results = {logical: collect_rows(frame, run_id) for logical, frame in per_group.items()}
         results["prismalake.analysis_score_range_overlap"] = collect_rows(
@@ -193,6 +203,7 @@ def compute_results(
                 **{
                     f"{logical.removeprefix('lake.')}_snapshot_id": snapshot
                     for logical, snapshot in snapshots.items()
+                    if logical != "lake.job_features"
                 },
                 "candidates_snapshot_source": candidates_source,
                 "model_version": ", ".join(versions) or None,
@@ -222,6 +233,29 @@ def compute_results(
         long_groups.unpersist()
         grouped.unpersist()
     return results, pool_candidates
+
+
+def compare_matchers(config, inputs, long_groups, run_id):
+    jobs = inputs["lake.jobs"].where(~sf.col("is_deleted")).select("job_id")
+    feature_ids = inputs["lake.job_features"].select(sf.col("id").alias("job_id"))
+    matches = inputs["lake.matches"]
+    keyword_commit = (
+        match_commit(matches.sparkSession, config, "lake.matches", f"{run_tag(run_id)}_keyword")
+        or {}
+    )
+    limit = int(
+        keyword_commit.get(
+            "prismalake.baseline_job_sample", config["matching"]["baseline_job_sample"]
+        )
+    )
+    cohort = sample_jobs(jobs.join(feature_ids, "job_id", "left_semi"), limit)
+    completed = successful_matchers(inputs["lake.run_manifest"])
+    return matcher_shift(
+        long_groups,
+        matches.join(cohort, "job_id", "left_semi"),
+        completed_matchers=completed,
+        available_matchers={row.matcher for row in matches.select("matcher").distinct().collect()},
+    )
 
 
 def collect_rows(frame, run_id: str) -> list[dict]:
@@ -265,10 +299,7 @@ def is_synthetic(scale_factor: int, versions: list[str | None], run_id: str) -> 
 
 
 def parse_arguments(argv=None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--config", required=True, help="Environment config, e.g. conf/local.yaml")
-    parser.add_argument("--run-id", required=True, type=_non_empty, help="Run to analyze")
-    return parser.parse_args(argv)
+    return stage_argument_parser(__doc__.splitlines()[0]).parse_args(argv)
 
 
 def main(argv=None) -> None:
@@ -289,12 +320,6 @@ def main(argv=None) -> None:
             }
         )
     )
-
-
-def _non_empty(value: str) -> str:
-    if not value.strip():
-        raise argparse.ArgumentTypeError("run_id must not be empty")
-    return value
 
 
 if __name__ == "__main__":

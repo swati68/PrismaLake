@@ -62,6 +62,12 @@ lakehouse/
 volumes/
 artifacts/
 outputs/
+# Catch private exports even when they are created outside artifacts/.
+*.pgdump
+*.parquet
+prismalake-dataproc*.tar.gz
+member1-review.md
+member1-final-readiness.md
 
 # data/ is for small reviewed fixtures only; do not ignore fixture file formats.
 /data/*

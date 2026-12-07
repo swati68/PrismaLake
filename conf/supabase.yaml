@@ -2,6 +2,8 @@
 # To use Dataproc compute with Supabase, use dataproc.yaml with the same REMOTE_* values.
 extends: local.yaml
 environment: supabase
+catalog:
+  warehouse: ${PRISMALAKE_LOCAL_WAREHOUSE:-file:///warehouse/supabase/source}
 postgres:
   # null removes the local-only admin role during config loading.
   bootstrap: null

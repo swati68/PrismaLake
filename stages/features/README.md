@@ -12,13 +12,14 @@ extraction, distributed MiniLM embeddings and the `run.py` entry point.
 docker compose exec -T spark spark-submit stages/features/run.py --config conf/local.yaml --run-id <id>
 ```
 
-- Reads `lake.candidates` and `lake.jobs` at their current snapshots (the
-  candidates snapshot is recorded as the manifest `input_snapshot_id`).
+- Pins the raw candidate and job snapshots per run, using `inputs.snapshots`
+  when supplied. The manifest records the pinned raw candidate snapshot.
 - **Deleted entities get no features** (`is_deleted` rows are skipped), so they
   can never reach matching.
 - **Full recomputation per run:** every live entity is featurized under the
-  run ID. A retry replaces that run's rows in one commit per table
-  (`common.tables.replace_rows`), so it never duplicates.
+  run ID. Each output is merged by `(run_id, id)` and tagged after the commit.
+  Retry reuses the raw snapshots and skips committed outputs. Matching waits
+  for the features success event.
 - Appends one `features` manifest event; it fails if the rows written differ
   from the live entities read.
 
@@ -30,7 +31,8 @@ pipeline: lowercase WordPiece tokens (max 256), mean pooling over real tokens,
 L2 normalization. Output: 384 doubles with unit norm.
 
 - Distributed with `mapInPandas`; `load_encoder` caches one model per Python
-  worker, so it loads once per executor process, never in a driver loop.
+  worker process, reused for later partitions on that worker. A multi-core
+  executor can host multiple Python workers.
 - The model is downloaded at image build by `infrastructure/fetch_model.py`,
   pinned to Hugging Face commit `fa97f6e7cb1a59073dff9e6b13e2715cf7475ac9`
   (ONNX file also SHA-256 checked) into `/opt/prismalake/models/all-MiniLM-L6-v2`.
@@ -39,8 +41,9 @@ L2 normalization. Output: 384 doubles with unit norm.
   (embedding model plus extraction rules).
 - **Dataproc:** every executor needs `onnxruntime==1.20.1` and
   `tokenizers==0.21.0` (see `requirements.lock`), the model directory at the
-  same local path, and `PRISMALAKE_MODEL_PATH` set; the repo must be on the
-  executors' `PYTHONPATH` (for example via `--py-files`).
+  worker-local path. Set `PRISMALAKE_MODEL_PATH` for the driver and
+  `PRISMALAKE_EXECUTOR_MODEL_PATH` for localized worker paths. Use the
+  [Dataproc runbook](../../docs/dataproc.md) for code and runtime archives.
 - Why ONNX instead of PyTorch: same model weights, far smaller dependency set
   and faster CPU inference. Empty text is embedded as the empty string.
 

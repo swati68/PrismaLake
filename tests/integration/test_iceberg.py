@@ -1,3 +1,4 @@
+import sys
 from uuid import uuid4
 
 import pytest
@@ -12,12 +13,17 @@ pytestmark = pytest.mark.integration
 
 
 def test_spark_initialization_jdbc_and_distributed_arrow(spark, config, loaded_fixtures):
-    assert spark.version == "3.5.5"
+    assert spark.version == "3.5.3"
+    jvm = spark.sparkContext._jvm
+    assert jvm.scala.util.Properties.versionNumberString() == "2.12.18"
+    assert jvm.java.lang.System.getProperty("java.specification.version") == "11"
+    assert sys.version_info[:3] == (3, 11, 14)
     assert spark.conf.get("spark.sql.session.timeZone") == "UTC"
     assert read_table(spark, config, "app.candidates").count() == 200
     assert read_table(spark, config, "prismalake.matches").count() >= 225
 
     def echo_batches(batches):
+        assert sys.version_info[:3] == (3, 11, 14)
         yield from batches
 
     assert spark.range(10).mapInPandas(echo_batches, "id long").count() == 10
@@ -106,9 +112,30 @@ def test_append_only_manifest_records_success_failure_and_retry(spark, config, l
         pass
     rows = read_table(spark, config, "lake.run_manifest").where(f"run_id='{run}'").collect()
     assert len(rows) == 3
+    assert {row.num_executors for row in rows} == {1}
     assert {(row.stage, row.matcher, row.status) for row in rows} == {
         ("ingest", None, "SUCCEEDED"),
         ("ingest", None, "FAILED"),
         ("match", "lsh", "SUCCEEDED"),
     }
     assert len({row.started_at for row in rows}) == 3
+
+
+def test_parallel_jdbc_read_preserves_all_ids(spark, config, loaded_fixtures):
+    source = config["postgres"]["source"]
+    parallel_config = {
+        **config,
+        "postgres": {
+            **config["postgres"],
+            "source": {**source, "jdbc": {"num_partitions": 4, "fetchsize": 32}},
+        },
+    }
+    default = read_table(spark, config, "app.candidates")
+    parallel = read_table(
+        spark, parallel_config, "app.candidates", jdbc_partition_column="candidate_id"
+    )
+    assert default.rdd.getNumPartitions() == 1
+    assert parallel.rdd.getNumPartitions() == 4
+    assert sorted(row.candidate_id for row in parallel.collect()) == sorted(
+        row["candidate_id"] for row in loaded_fixtures["app.candidates"]
+    )

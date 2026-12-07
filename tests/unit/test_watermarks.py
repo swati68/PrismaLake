@@ -18,5 +18,5 @@ def test_watermark_never_moves_backwards():
         replay_window(mark, mark - timedelta(seconds=1), 300)
     with pytest.raises(ValueError):
         replay_window(mark.replace(tzinfo=None), mark, 300)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="lookback must be nonnegative"):
         replay_window(mark, mark, -1)

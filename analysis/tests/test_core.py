@@ -1,6 +1,7 @@
 """Analysis measures on small hand-built frames."""
 
 import pytest
+from pyspark.sql import functions as sf
 
 from analysis.core import (
     MissingMatcherError,
@@ -11,6 +12,7 @@ from analysis.core import (
     score_range_overlap,
     visibility,
 )
+from analysis.run import compare_matchers
 
 LONG_SCHEMA = "candidate_id string, proxy string, proxy_group string"
 
@@ -246,3 +248,29 @@ def test_cross_counts_every_cell(spark):
     grouped = wide(spark, [("junior", "upper")] * 2 + [("senior", "upper")] * 3)
     cells = by_group(experience_by_english(grouped, min_size=2), "experience", "english_level")
     assert cells[("senior", "upper")]["candidates"] == 3
+
+
+def test_completed_empty_keyword_is_distinct_from_a_missing_matcher(frame, long_groups):
+    groups = long_groups([("a", "experience", "junior"), ("b", "experience", "junior")])
+    matches = slots(frame, [("lsh", "j1", "a")])
+    (row,) = matcher_shift(groups, matches, completed_matchers={"keyword"}).collect()
+    assert (row.semantic_only, row.keyword_only, row.in_neither) == (1, 0, 1)
+
+
+def test_matcher_shift_uses_the_recorded_keyword_job_cohort(frame, long_groups, monkeypatch):
+    monkeypatch.setattr(
+        "analysis.run.match_commit", lambda *args: {"prismalake.baseline_job_sample": "1"}
+    )
+    jobs = frame("lake.jobs", [{"job_id": "j1"}, {"job_id": "j2"}])
+    job_ids = jobs.select("job_id").orderBy(sf.xxhash64("job_id"), "job_id").collect()
+    selected, excluded = [row.job_id for row in job_ids]
+    inputs = {
+        "lake.jobs": jobs,
+        "lake.job_features": jobs.select(sf.col("job_id").alias("id")),
+        "lake.matches": slots(frame, [("lsh", selected, "a"), ("lsh", excluded, "b")]),
+        "lake.run_manifest": frame("lake.run_manifest", [{"stage": "match", "matcher": "keyword"}]),
+    }
+    groups = long_groups([("a", "experience", "junior"), ("b", "experience", "junior")])
+    config = {"matching": {"baseline_job_sample": 2}}
+    (row,) = compare_matchers(config, inputs, groups, "test-run").collect()
+    assert (row.semantic_only, row.in_neither) == (1, 1)
