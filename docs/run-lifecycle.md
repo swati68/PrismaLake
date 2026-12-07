@@ -199,9 +199,13 @@ overwrite. Write mode `merge` and the write method stay with Member 2.
 HadoopCatalog commits rely on an atomic rename, which HDFS provides, but their
 behavior under concurrent writers is unverified on Dataproc. *[Open (Member 1)]*
 
-How a task selects its matcher is *[Open (Member 2)]*. The PLAN CLI is exactly
-`--config` and `--run-id`; options include an optional extra CLI flag or a
-per-matcher config overlay. Until decided, no flag or config key exists.
+A task selects its matcher with an optional `--matcher {lsh,keyword,exact}`
+flag; without it, `run.py` runs all three in turn, so the PLAN CLI
+(`--config`, `--run-id`) still works. Each matcher filters its write by
+literal `run_id` and `matcher` and replaces only its own slice.
+*[Decided (Member 2)]* (Issue #6; see `stages/match/README.md`). The exact
+baseline runs on a deterministic job sample (`matching.baseline_job_sample`).
+*[Decided (Member 2)]*
 
 ## 5. Stages
 
@@ -429,12 +433,12 @@ raw tables without filtering rows (D4), the audit rules (D5) and the scalable
 
 | Question | Owner |
 | --- | --- |
-| How a match task selects its matcher: extra CLI flag or per-matcher config overlay | Member 2 |
+| Resolved: optional `--matcher` CLI flag; none = all three | Member 2 (decided) |
 | Confirm three matcher tasks and the one-slice-per-task write rule | Members 2 and 1 |
 | Resolved: `lake.matches` partitioned by `(run_id, matcher)`; manifest `matcher` column attributes match events | Member 3 (decided) |
-| Whether matcher-slice writes filter the target by literal `run_id` and `matcher` so conflict validation stays scoped | Member 2 |
+| Resolved: slice writes filter by literal `run_id` and `matcher` | Member 2 (decided) |
 | HadoopCatalog concurrent commits on HDFS (atomic rename relied on, unverified on Dataproc) | Member 1 |
-| Exact-matcher sample definition and size for B4 | Member 2 |
+| Resolved: exact and keyword use the lowest-`xxhash64(job_id)` sample of `matching.baseline_job_sample` jobs | Member 2 (decided) |
 | `run_id` format and generation; schedule interval, retries and backfills | Member 1 |
 | Whether a new `run_id` reruns all stages or reuses upstream outputs | Members 1, 2 and 3 |
 | Features: incremental versus full recomputation; features for deleted records | Member 2 |

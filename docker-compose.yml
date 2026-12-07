@@ -7,6 +7,8 @@ x-runtime: &runtime
   env_file: .env
   environment: &runtime-environment
     PYTHONPATH: /workspace
+    # The model is baked into the image; this overrides the empty .env default.
+    PRISMALAKE_MODEL_PATH: /opt/prismalake/models/all-MiniLM-L6-v2
     SPARK_LOCAL_IP: 127.0.0.1
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__PARALLELISM: "2"

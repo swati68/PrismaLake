@@ -37,8 +37,20 @@ features:
   model_path: ${PRISMALAKE_MODEL_PATH:-}
 matching:
   top_k: 50
-  # Scoring formula, weights and uncertainty method belong to Member 2.
-  weights: null
+  # Member 2 scoring; formula and uncertainty method in stages/match/README.md.
+  weights:
+    semantic: 0.5
+    skill: 0.3
+    experience: 0.2
+  # Keyword and exact baselines run on this many jobs (deterministic hash
+  # sample); null = all jobs. LSH always runs on every job. B4 compares on it.
+  baseline_job_sample: 1000
+  # MLlib BucketedRandomProjectionLSH over unit embeddings; tuned for B4.
+  lsh:
+    bucket_length: 0.1
+    num_hash_tables: 8
+    max_distance: 1.1
+    seed: 2026
 analysis:
   # Proxy-group rules from ADR 4; measure settings from ADR 5.
   min_group_size: 20
