@@ -6,6 +6,7 @@ from jsonschema import Draft202012Validator, ValidationError
 
 from common.config import ROOT
 from common.contracts import SCHEMAS, schema, validate_row, validate_rows
+from common.digest import compute_run_digest_from_rows
 from scripts.generate_fixtures import fixture_data, generated_files
 from scripts.render_contracts import render
 from scripts.validate_fixtures import validate_fixtures
@@ -36,6 +37,12 @@ def test_deterministic_fixture_contents_and_cross_table_relations():
     assert len(data["app.jobs"]) == 50
     assert any(row["is_deleted"] for row in data["app.candidates"])
     assert any(row["experience_score"] is None for row in data["lake.matches"])
+
+
+def test_fixture_ledger_matches_publisher_digest():
+    data = validate_fixtures()
+    (ledger,) = data["prismalake.published_runs"]
+    assert ledger["content_sha256"] == compute_run_digest_from_rows(data["prismalake.matches"])
 
 
 @pytest.mark.parametrize(

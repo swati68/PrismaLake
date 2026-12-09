@@ -1,0 +1,20 @@
+{
+  "factor": 10,
+  "run_id": "final-seed42-generate-10x",
+  "tables": {
+    "lake.candidates": {
+      "input_snapshot_id": 8361616231684261528,
+      "output_snapshot_id": 4236210395095319404,
+      "input_rows": 200,
+      "output_rows": 2000,
+      "reused": false
+    },
+    "lake.jobs": {
+      "input_snapshot_id": 4096277430063070525,
+      "output_snapshot_id": 5026463886925387278,
+      "input_rows": 200,
+      "output_rows": 2000,
+      "reused": false
+    }
+  }
+}

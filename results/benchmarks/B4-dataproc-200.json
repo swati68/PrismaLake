@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "benchmark": "B4",
+  "status": "measured",
+  "recorded_at": "2026-12-09T15:47:44.776266+00:00",
+  "environment": "dataproc",
+  "dataset": "Djinni seed-42 200/200",
+  "data_kind": "real-sample",
+  "code_sha256": "7d97f45f7128a971006614d58c1c0230608ac9e03b3a5321a360cb65b65e8e21",
+  "config_sha256": "93a2be7b0a6818912ae64bb2fb5e8f83210d359a98f567a02fef7c212b9e29b2",
+  "run_id": "djinni-20261209T044149-4adc56",
+  "cohort_jobs": 200,
+  "cohort_sha256": "910f830a706703bccc7ba67799e31cacaf49b75345711940aeaf0b78efaafdad",
+  "candidate_count": 200,
+  "exact_top_k_rows": 10000,
+  "hits": 7226,
+  "recall_at_50": 0.7226,
+  "input_snapshots": {
+    "lake.candidates": 8361616231684261528,
+    "lake.jobs": 4096277430063070525,
+    "lake.candidate_features": 3006583289287714518,
+    "lake.job_features": 832902979999435445
+  },
+  "match_snapshot": 254766081462780216,
+  "measurements": [
+    {
+      "run_id": "djinni-20261209T044149-4adc56",
+      "stage": "match",
+      "matcher": "lsh",
+      "input_snapshot_id": 3006583289287714518,
+      "rows_in": 12723,
+      "rows_out": 8385,
+      "num_executors": 2,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796792754898449,
+      "finished_at_utc_micros": 1796792785337298,
+      "duration_ms": 30438.849
+    },
+    {
+      "run_id": "djinni-20261209T044149-4adc56",
+      "stage": "match",
+      "matcher": "exact",
+      "input_snapshot_id": 3006583289287714518,
+      "rows_in": 40000,
+      "rows_out": 10000,
+      "num_executors": 2,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796793393169665,
+      "finished_at_utc_micros": 1796793409475144,
+      "duration_ms": 16305.479
+    }
+  ]
+}

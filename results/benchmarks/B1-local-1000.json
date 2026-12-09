@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "benchmark": "B1",
+  "status": "measured",
+  "recorded_at": "2026-12-09T19:20:18.456160+00:00",
+  "environment": "local",
+  "dataset": "Djinni 1000 distinct real candidates / fixed seed-42 job",
+  "data_kind": "real-sample",
+  "code_sha256": "3a5bab99ce1a8a10b065add18e8b19abf693c456dbe287935d70d26a81762cf0",
+  "config_sha256": "cfe55d613a64e90ca159ee3b64b49c1a4f4ed1541ad4f22b27c6545bb6722a55",
+  "comparison_eligible": false,
+  "repeats": 5,
+  "warmup": 1,
+  "pgvector_version": "0.8.0",
+  "cases": [
+    {
+      "requested_candidates": 1000,
+      "candidate_rows": 1000,
+      "status": "measured"
+    }
+  ],
+  "measurements": [
+    {
+      "requested_candidates": 1000,
+      "candidate_rows": 1000,
+      "iteration": 1,
+      "execution_ms": 0.201,
+      "planning_ms": 0.011,
+      "result_rows": 50,
+      "sort": [
+        {
+          "method": "top-N heapsort",
+          "space_type": "Memory",
+          "space_kib": 36
+        }
+      ],
+      "shared_hit_blocks": 0,
+      "local_hit_blocks": 256,
+      "temp_written_blocks": 0
+    },
+    {
+      "requested_candidates": 1000,
+      "candidate_rows": 1000,
+      "iteration": 2,
+      "execution_ms": 0.286,
+      "planning_ms": 0.009,
+      "result_rows": 50,
+      "sort": [
+        {
+          "method": "top-N heapsort",
+          "space_type": "Memory",
+          "space_kib": 36
+        }
+      ],
+      "shared_hit_blocks": 0,
+      "local_hit_blocks": 256,
+      "temp_written_blocks": 0
+    },
+    {
+      "requested_candidates": 1000,
+      "candidate_rows": 1000,
+      "iteration": 3,
+      "execution_ms": 0.339,
+      "planning_ms": 0.015,
+      "result_rows": 50,
+      "sort": [
+        {
+          "method": "top-N heapsort",
+          "space_type": "Memory",
+          "space_kib": 36
+        }
+      ],
+      "shared_hit_blocks": 0,
+      "local_hit_blocks": 256,
+      "temp_written_blocks": 0
+    },
+    {
+      "requested_candidates": 1000,
+      "candidate_rows": 1000,
+      "iteration": 4,
+      "execution_ms": 0.302,
+      "planning_ms": 0.011,
+      "result_rows": 50,
+      "sort": [
+        {
+          "method": "top-N heapsort",
+          "space_type": "Memory",
+          "space_kib": 36
+        }
+      ],
+      "shared_hit_blocks": 0,
+      "local_hit_blocks": 256,
+      "temp_written_blocks": 0
+    },
+    {
+      "requested_candidates": 1000,
+      "candidate_rows": 1000,
+      "iteration": 5,
+      "execution_ms": 0.205,
+      "planning_ms": 0.015,
+      "result_rows": 50,
+      "sort": [
+        {
+          "method": "top-N heapsort",
+          "space_type": "Memory",
+          "space_kib": 36
+        }
+      ],
+      "shared_hit_blocks": 0,
+      "local_hit_blocks": 256,
+      "temp_written_blocks": 0
+    }
+  ],
+  "work_mem": "4MB",
+  "server_version": "16.10 (Debian 16.10-1.pgdg12+1)",
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2@fa97f6e7cb1a59073dff9e6b13e2715cf7475ac9;skill-dict-v1",
+  "query_sha256": "cd17c97635fa9c2d2820abdcc3d6a03b9e6fe5bf26df66f70ae11ad2356ae25e",
+  "dimensions": 384,
+  "expected_full_candidates": 210250,
+  "vectors_sha256": "f4f7e4e6ca0214770be36a597fdfcbc0edfb19186725850791b246ff18a4dbb6"
+}

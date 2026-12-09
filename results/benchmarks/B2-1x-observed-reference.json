@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "benchmark": "B2",
+  "status": "partial",
+  "recorded_at": "2026-12-09T15:49:24.601401+00:00",
+  "environment": "dataproc",
+  "dataset": "Dataproc seed-42 original serving run",
+  "data_kind": "real-sample",
+  "code_sha256": "43aba277e2ebb98ebe38b195f4ca0492d8e3c9b853a9045a81a6bbc931c572f9",
+  "config_sha256": "fb6549e0334634576808b783c5f17ba072f31bbe4f2b934cc4408ff8f9ae49b6",
+  "run_id": "djinni-20261209T044149-4adc56",
+  "input_artifacts_sha256": {},
+  "comparison_eligible": false,
+  "limitations": [
+    "Existing manifest rows have no executor measurement version"
+  ],
+  "expected_stages": [
+    "ingest",
+    "features",
+    "match",
+    "publish"
+  ],
+  "missing_stages": [],
+  "stage_exit_code": null,
+  "requested_executors": 2,
+  "executor_measurement": null,
+  "fixed_executors": true,
+  "spark_settings": {
+    "spark.executor.cores": 1,
+    "spark.task.cpus": 1,
+    "spark.executor.memory": "2g",
+    "spark.executor.memoryOverhead": "1024m",
+    "spark.python.worker.reuse": true,
+    "spark.sql.shuffle.partitions": 8,
+    "spark.hadoop.fs.permissions.umask-mode": "077"
+  },
+  "scale_factor": 1,
+  "configured_input_snapshots": {},
+  "configured_model_name": "sentence-transformers/all-MiniLM-L6-v2",
+  "measurements": [
+    {
+      "run_id": "djinni-20261209T044149-4adc56",
+      "stage": "ingest",
+      "matcher": null,
+      "input_snapshot_id": null,
+      "rows_in": 400,
+      "rows_out": 400,
+      "num_executors": 2,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796792358573468,
+      "finished_at_utc_micros": 1796792387031396,
+      "duration_ms": 28457.928
+    },
+    {
+      "run_id": "djinni-20261209T044149-4adc56",
+      "stage": "features",
+      "matcher": null,
+      "input_snapshot_id": 8361616231684261528,
+      "rows_in": 400,
+      "rows_out": 400,
+      "num_executors": 2,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796792542192695,
+      "finished_at_utc_micros": 1796792595806521,
+      "duration_ms": 53613.826
+    },
+    {
+      "run_id": "djinni-20261209T044149-4adc56",
+      "stage": "match",
+      "matcher": "lsh",
+      "input_snapshot_id": 3006583289287714518,
+      "rows_in": 12723,
+      "rows_out": 8385,
+      "num_executors": 2,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796792754898449,
+      "finished_at_utc_micros": 1796792785337298,
+      "duration_ms": 30438.849
+    },
+    {
+      "run_id": "djinni-20261209T044149-4adc56",
+      "stage": "publish",
+      "matcher": null,
+      "input_snapshot_id": 3618031870658640871,
+      "rows_in": 8385,
+      "rows_out": 8385,
+      "num_executors": 2,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796792941269847,
+      "finished_at_utc_micros": 1796792971196238,
+      "duration_ms": 29926.391
+    },
+    {
+      "run_id": "djinni-20261209T044149-4adc56",
+      "stage": "match",
+      "matcher": "keyword",
+      "input_snapshot_id": 3006583289287714518,
+      "rows_in": 10495,
+      "rows_out": 7612,
+      "num_executors": 2,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796793216983669,
+      "finished_at_utc_micros": 1796793227129320,
+      "duration_ms": 10145.651
+    },
+    {
+      "run_id": "djinni-20261209T044149-4adc56",
+      "stage": "match",
+      "matcher": "exact",
+      "input_snapshot_id": 3006583289287714518,
+      "rows_in": 40000,
+      "rows_out": 10000,
+      "num_executors": 2,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796793393169665,
+      "finished_at_utc_micros": 1796793409475144,
+      "duration_ms": 16305.479
+    },
+    {
+      "run_id": "djinni-20261209T044149-4adc56",
+      "stage": "analyze",
+      "matcher": null,
+      "input_snapshot_id": 254766081462780216,
+      "rows_in": 25997,
+      "rows_out": 479,
+      "num_executors": 2,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796793570173415,
+      "finished_at_utc_micros": 1796793598923488,
+      "duration_ms": 28750.073
+    }
+  ]
+}

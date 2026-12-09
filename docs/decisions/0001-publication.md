@@ -156,7 +156,7 @@ an entity that does not exist in the raw tables, the audit fails.
 Publish never drops or rescores rows:
 
 - dropping rows would leave gaps in the 1–50 ranks;
-- scoring belongs to matching (`stages/publish/AGENTS.md`: "do not rebuild
+- scoring belongs to matching (`stages/publish/README.md`: "do not rebuild
   scoring here").
 
 **Limit:** a deletion made *after* a run is published stays visible until the
@@ -325,7 +325,7 @@ a rerun recovers.
 - [PLAN](../PLAN.txt) §5 (contracts) and the publication requirements;
   [run lifecycle](../run-lifecycle.md) §6–§7;
   [ASSUMPTIONS](../../contracts/ASSUMPTIONS.md);
-  [publish instructions](../../stages/publish/AGENTS.md)
+  [publish instructions](../../stages/publish/README.md)
 - Issues [#11](https://github.com/swati68/PrismaLake/issues/11),
   [#31](https://github.com/swati68/PrismaLake/issues/31),
   [#32](https://github.com/swati68/PrismaLake/issues/32),

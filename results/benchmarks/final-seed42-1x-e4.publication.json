@@ -1,0 +1,11 @@
+{
+  "ledger": {
+    "run_id": "final-seed42-1x-e4",
+    "published_at": "2026-12-09 16:35:33.844546+00:00",
+    "input_snapshot_id": 7152545234924545495,
+    "row_count": 8385,
+    "content_sha256": "4c81bc36138b012f1ddc0eaa69ffd554b65d92c664cdf1aff9475b987aa34690"
+  },
+  "served_rows": 8385,
+  "verified_sha256": "4c81bc36138b012f1ddc0eaa69ffd554b65d92c664cdf1aff9475b987aa34690"
+}

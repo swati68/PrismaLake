@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "benchmark": "B2",
+  "status": "partial",
+  "recorded_at": "2026-12-09T18:57:19.656427+00:00",
+  "environment": "dataproc",
+  "dataset": "Djinni seed-42 200/200 base, 100x",
+  "data_kind": "synthetic",
+  "code_sha256": "43aba277e2ebb98ebe38b195f4ca0492d8e3c9b853a9045a81a6bbc931c572f9",
+  "config_sha256": "168a09bd92a4bc5721498958fec30ab9da2dde4ad235cb9de03cc4a7aa10c22d",
+  "run_id": "final-seed42-100x-e4",
+  "input_artifacts_sha256": {
+    "report.json": "33b6a6915fb7867ec2eb694417fc29743e4de4cc867e11b88be0e8bc8226aab4"
+  },
+  "comparison_eligible": false,
+  "limitations": [
+    "Incomplete stage coverage",
+    "One or more attempts failed"
+  ],
+  "expected_stages": [
+    "features",
+    "match",
+    "publish"
+  ],
+  "missing_stages": [
+    "match",
+    "publish"
+  ],
+  "stage_exit_code": 1,
+  "requested_executors": 4,
+  "executor_measurement": "peak_registered_workers",
+  "fixed_executors": true,
+  "spark_settings": {
+    "spark.executor.cores": 1,
+    "spark.task.cpus": 1,
+    "spark.executor.memory": "6g",
+    "spark.executor.memoryOverhead": "2g",
+    "spark.python.worker.reuse": true,
+    "spark.sql.shuffle.partitions": 256,
+    "spark.hadoop.fs.permissions.umask-mode": "077",
+    "spark.sql.adaptive.enabled": false,
+    "spark.scheduler.minRegisteredResourcesRatio": 1.0
+  },
+  "scale_factor": 100,
+  "configured_input_snapshots": {
+    "lake.candidates": 8636154209916960010,
+    "lake.jobs": 5227983732542042081
+  },
+  "configured_model_name": "sentence-transformers/all-MiniLM-L6-v2",
+  "measurements": [
+    {
+      "run_id": "final-seed42-100x-e4",
+      "stage": "features",
+      "matcher": null,
+      "input_snapshot_id": 8636154209916960010,
+      "rows_in": 40000,
+      "rows_out": 40000,
+      "num_executors": 4,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796837774956119,
+      "finished_at_utc_micros": 1796839456058775,
+      "duration_ms": 1681102.656
+    }
+  ]
+}

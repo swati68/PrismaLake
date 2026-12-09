@@ -61,6 +61,14 @@ def sort_observations(plan):
         yield from sort_observations(child)
 
 
+def serving_plan_nodes(plan):
+    """Retain plan evidence without exposing the job ID in index/filter predicates."""
+    fields = ("Node Type", "Index Name", "Actual Rows", "Shared Hit Blocks", "Shared Read Blocks")
+    yield {field: plan[field] for field in fields if field in plan}
+    for child in plan.get("Plans", []):
+        yield from serving_plan_nodes(child)
+
+
 def b1(
     connection,
     dimensions,
@@ -171,11 +179,33 @@ def b5(connection, config, jobs, job_ids, repeats, warmup, *, expected_run_id=No
     if len(published_runs) > 1:
         raise RuntimeError("latest_matches exposed multiple published run IDs")
     hits = sorted(row["client_ms"] for row in measurements if row["result_rows"])
+    published_run_id = next(iter(published_runs), None)
+    row_count = None
+    representative_plan = None
+    if published_run_id is not None:
+        ledger = sql.Identifier(*table_name(config, "prismalake.published_runs").split("."))
+        (row_count,) = connection.execute(
+            sql.SQL("SELECT row_count FROM {} WHERE run_id = %s").format(ledger),
+            (published_run_id,),
+        ).fetchone()
+        hit = next(row["job_id_sha256"] for row in measurements if row["result_rows"])
+        job_id = next(
+            value for value in job_ids if hashlib.sha256(value.encode()).hexdigest() == hit
+        )
+        explain = sql.SQL("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ") + statement
+        plan = connection.execute(explain, (job_id,)).fetchone()[0][0]
+        representative_plan = {
+            "execution_ms": plan["Execution Time"],
+            "nodes": list(serving_plan_nodes(plan["Plan"])),
+        }
     return {
-        "published_run_id": next(iter(published_runs), None),
+        "published_run_id": published_run_id,
+        "published_row_count": row_count,
         "queries_with_rows": len(hits),
         "median_hit_ms": median(hits) if hits else None,
         "p95_hit_ms": hits[math.ceil(len(hits) * 0.95) - 1] if hits else None,
+        "p99_hit_ms": hits[math.ceil(len(hits) * 0.99) - 1] if hits else None,
+        "representative_plan": representative_plan,
         "measurements": measurements,
     }
 

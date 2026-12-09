@@ -7,7 +7,7 @@ import json
 
 from common.config import ROOT
 from common.contracts import read_jsonl, validate_rows
-from scripts.generate_fixtures import payload_digest
+from common.digest import compute_run_digest_from_rows
 
 
 def validate_fixtures() -> dict[str, list[dict]]:  # noqa: C901 - allow list in tests/unit/test_complexity_allow_list.py
@@ -40,9 +40,9 @@ def validate_fixtures() -> dict[str, list[dict]]:  # noqa: C901 - allow list in 
     if data["prismalake.matches"] != expected:
         raise ValueError("Serving fixture must equal LSH examples")
     publication = data["prismalake.published_runs"][0]
-    if publication["row_count"] != len(expected) or publication["content_sha256"] != payload_digest(
-        expected
-    ):
+    if publication["row_count"] != len(expected) or publication[
+        "content_sha256"
+    ] != compute_run_digest_from_rows(expected):
         raise ValueError("Publication fixture digest/count mismatch")
     return data
 

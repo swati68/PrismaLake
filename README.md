@@ -12,14 +12,45 @@ features, LSH and evaluation matchers, transactional publication, analysis,
 the shared runner, Airflow DAG and benchmark harnesses. The local Djinni sample
 uses seed 42 with 200 candidates and 200 jobs.
 
-**Pending verification:** the full Dataproc pipeline and PLAN benchmarks.
-The local B2 ingestion measurement is partial.
+**Verified:** the seed-42 sample completed locally and on NYU Dataproc, including
+Supabase publication and digest verification. The local Airflow scheduler also
+orchestrated the Dataproc serving run over IAP SSH.
 
-Read [AGENTS.md](AGENTS.md), [contract decisions](contracts/ASSUMPTIONS.md), the
-[approved PLAN](docs/PLAN.pages) ([readable export](docs/PLAN.txt)) and
+See the [approved PLAN](docs/PLAN.pages) ([text export](docs/PLAN.txt)),
+[contract decisions](contracts/ASSUMPTIONS.md), and
 [proposal](docs/Project%20Proposal.docx).
-The PLAN governs implementation and Section 5 governs required schema fields.
-[Advanced handoff notes](docs/team-handoff.md) describe helper APIs and remote checks.
+
+## Results
+
+| Benchmark | Measured result |
+| --- | --- |
+| B1 · PostgreSQL exact top-50 | 1,000 distinct real MiniLM vectors, **0.286 ms** median server execution. Larger tiers were unmeasured. |
+| B2 · Dataproc data scaling | Four executors. 1× serving stages took **179.8 s** in total. The derived 10× features, LSH and publication took **403.9 s**. At 100×, features produced 40,000 rows in **28.0 min**. Repeated shuffle-fetch failures prevented matching from completing. |
+| B3 · Dataproc executor scaling | Same pinned 10× input at 2/4/8 executors. **629.7 / 403.9 / 315.7 s** for features, LSH and publication, a **1.99×** speedup from 2 to 8. Each served **99,200** matches. The 4-executor result is shared with B2. |
+| B4 · Approximation | **72.26% recall@50** with **68.19% fewer scored pairs** on the real 200/200 cohort. Dataproc LSH took **30.44 s** and exact took **16.31 s**. |
+| B5 · Hosted lookup | Warm Supabase p95 was **40.14 ms** at 1× and **42.89 ms** at 10×, measured from the Dataproc client. |
+
+The **1× demo is 200 distinct candidates and 200 distinct jobs**. The 10× and
+100× datasets replicate these inputs in Iceberg with unique replica IDs.
+Derived timings exclude PostgreSQL ingest and replica generation. Times are
+sums of manifest stage durations, excluding gaps between submissions. The full
+Djinni release, larger B1 tiers, and a complete 100× pipeline were unmeasured.
+
+The 200/200 analysis found **197 of 199** LSH shortlists with overlapping score
+ranges for ranks one and two. It uses proxy groups from one country's IT
+recruitment data. LSH reduced scoring work at this size, while exact ran faster.
+
+![Original score-range overlap figure](results/figures/score_range_overlap.png)
+
+[Final benchmark evidence](results/benchmarks/) · [Analysis figures](results/figures/)
+
+The [B1 helper](scripts/reproduce/b1-local.sh) runs locally against the prepared
+Djinni inputs. The [B2/B3 profile helper](scripts/reproduce/benchmark-env.sh)
+reuses the NYU deployment, immutable sample snapshots, and the staged benchmark
+code. Raw inputs, portable Python and model archives, and credentials are kept
+outside Git. The 100× YARN application lost executors on a worker marked bad and
+then repeatedly failed to retrieve shuffle blocks from that worker. Its feature
+snapshot remains available.
 
 ## Architecture and stack
 
@@ -43,8 +74,8 @@ Airflow invokes stage CLIs; modules communicate through agreed tables.
 | JDBC | PostgreSQL driver 42.7.8 |
 | Orchestration | Airflow 2.10.5, LocalExecutor, separate PostgreSQL metadata database |
 | Shared tests/config | `requirements.lock`, pytest, JSON Schema, PyYAML, psycopg |
-| Planned model/matching | all-MiniLM-L6-v2, normalized 384-dimensional arrays, distributed `mapInPandas`, MLlib LSH and baselines |
-| Planned analysis | Spark jobs and NYU JupyterHub notebooks |
+| Model/matching | all-MiniLM-L6-v2, normalized 384-dimensional arrays, distributed `mapInPandas`, MLlib LSH and baselines |
+| Analysis | Spark jobs, PostgreSQL aggregates and report figures |
 
 Images use multi-platform digests and jars use checksums. Spark dependencies are
 isolated from Airflow's base Python environment; `pl-python` selects the Spark/test
@@ -161,34 +192,11 @@ The source-only fixture runner exercises serving and both baseline matchers
 in an isolated lake. Use [the ingestion module](stages/ingest/README.md) for
 standalone ingestion and failure-recovery checks.
 
-## Independent member onboarding
+## Project contributors
 
-A teammate can tell their coding agent:
-
-> Read AGENTS.md, README.md, and contracts/ASSUMPTIONS.md. I am Member X. Verify my local infrastructure works and prepare my development environment according to my responsibilities.
-
-The agent must then read the original PLAN/proposal and relevant module
-instructions, execute the checks above, identify pending decisions, and prepare
-an owned branch. Onboarding does not authorize starting business-stage logic.
-
-| Role | Owned paths / responsibilities | Read next |
-| --- | --- | --- |
-| Member 1 — Swati Singh | `common/`, `stages/ingest/`, `orchestration/`, `scripts/`, `infrastructure/`; platform/ingestion, scale tooling, benchmark harness, B1/B2/B3 and shared B5 | [Ingest](stages/ingest/AGENTS.md), [Airflow](orchestration/airflow/AGENTS.md) |
-| Member 2 — Sanjana Chaudhary | `stages/features/`, `stages/match/`; extraction, embeddings, matchers/scoring, B4 | [Features](stages/features/AGENTS.md), [Match](stages/match/AGENTS.md) |
-| Member 3 — Ashley Goluoglu | `stages/publish/`, `analysis/`, report figures/structure; publication, humanist work, B5 with Member 1 | [Publish](stages/publish/AGENTS.md), [Analysis](analysis/AGENTS.md) |
-
-Ashley Goluoglu (Member 3) also planned and architected the project. Each person
-declares their role to their agent.
-Member 2 can start features from seeded raw tables or matching from seeded feature
-tables. Member 3 can start publishing/analysis from seeded matches. Neither needs
-another member's implementation. Use `common/` helpers, not cross-stage imports.
-Model packages and actual MiniLM execution remain Member 2 work.
-
-`contracts/ASSUMPTIONS.md` separates finalized Member 1 defaults from shared
-interfaces and Member 2/3 choices. Confirm downstream keys/nullability, ranking/ties,
-metadata/snapshot access, publication ledger/retries/latest behavior and manifest
-conventions with affected owners before freeze. Existing validators/tests enforce
-a development baseline, not proof of teammate agreement.
+- **Swati Singh** · ingestion, platform, orchestration, and benchmark tooling.
+- **Sanjana Chaudhary** · features, embeddings, matching, and B4.
+- **Ashley Goluoglu** · project architecture, publication, analysis, and report figures.
 
 ## Branches, pull requests and CI
 
@@ -204,35 +212,9 @@ git pull --ff-only origin main
 Human branches are `<name>/<feature>`; agent-created branches default to
 `codex/` (see [AGENTS.md](AGENTS.md)).
 
-Then choose the command for your role (or reuse a suitable existing feature branch):
-
-```sh
-# Member 1 (or reuse your existing ingestion branch)
-git switch -c codex/member-1-ingest
-# Member 2: use this instead of the Member 1 command
-git switch -c codex/member-2-features
-# Member 3: use this instead of the Member 2 command
-git switch -c codex/member-3-serving
-```
-
-Before your first commit, verify your own Git author with `git var GIT_AUTHOR_IDENT`;
-if unset, configure your own verified name/email or GitHub noreply address locally.
-Do not copy another teammate's identity. For authorized work, run relevant tests,
-review staged changes for secrets, open a PR, and request at least one reviewer
-as the PLAN specifies. Merge after required CI passes. Member 2 example:
-
-```sh
-git diff --check
-git add stages/features stages/match
-git diff --cached --stat
-git commit -m "Describe the completed member-owned change"
-git push -u origin HEAD
-```
-
-Open a pull request targeting `main` on [GitHub](https://github.com/swati68/PrismaLake/pulls).
-Member 3 stages `stages/publish` and `analysis` instead. Coordinate shared edits
-and post-freeze interface changes; update schemas, generated SQL, fixtures, tests
-and consumers together. Report blockers as GitHub Issues. Do not force-push main.
+Use a feature branch and open a [pull request](https://github.com/swati68/PrismaLake/pulls)
+to `main` with at least one reviewer. Check generated contracts, tests, and the
+staged diff before pushing. Preserve the frozen interfaces.
 
 [CI](.github/workflows/ci.yml) runs on pull requests and on pushes to main: locked unit/contracts,
 real Docker services, Airflow checks, infrastructure tests and available module
@@ -251,7 +233,19 @@ path runs LSH before publish. Submit keyword and exact with
 `--stage match --matcher keyword` and `--stage match --matcher exact` under the
 same run ID and profile. Submit `--stage analyze` after evaluation to compare
 visibility on the shared job cohort.
-See [orchestration commands](docs/team-handoff.md#run-the-pipeline).
+The DAG ID is `prismalake_pipeline`. Local mode is the default. Dataproc mode
+uses `{"execution_mode":"dataproc","pipeline_run_id":"airflow-…"}` with the
+Mac-hosted [IAP bridge](orchestration/dataproc.py), scoped to one new run ID.
+The bridge keeps SSH and Google Cloud credentials on the Mac. The remote
+[launcher](orchestration/dataproc-remote.sh) reads private Supabase credentials
+on the master. The verified remote run `airflow-supabase-20261209T060103`
+used `app_seed42_200` and `prismalake_seed42_200`.
+
+See [orchestration commands](docs/team-handoff.md#run-the-pipeline) and
+[benchmark commands](docs/team-handoff.md#b2-and-b3-on-dataproc).
+Concurrent HadoopCatalog writers on Dataproc remain unverified, so run
+benchmark cases serially. Publication audits deletions before the swap. A
+subsequent deletion becomes visible after the next successful refresh.
 Use the [isolated Airflow tests](docs/team-handoff.md#test-airflow-with-submission-doubles)
 to check scheduling and failure behavior without adding mock runs to the live UI.
 
@@ -271,7 +265,7 @@ to check scheduling and failure behavior without adding mock runs to the live UI
   `conf/local_scale_100x.yaml` for local smoke runs.
 
 Follow the [standalone Dataproc runbook](docs/dataproc.md) for remote
-checks, the PostgreSQL-on-master deployment, scale generation and distributed
+checks, scale generation and distributed
 Python. The baseline and all three scale roots must be disjoint. Downstream
 stages take the same scale profile as their `--config`.
 

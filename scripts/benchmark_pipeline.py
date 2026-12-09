@@ -42,10 +42,10 @@ def manifest_records(spark, config, run_id):
     return rows
 
 
-def executor_limitations(config, successful, collect_only):
+def executor_limitations(benchmark, config, successful, collect_only):
     requested = int(config["spark"]["num_executors"])
     reasons = []
-    if config["scale"]["factor"] != 10 or requested not in (2, 4, 8):
+    if benchmark == "B3" and (config["scale"]["factor"] != 10 or requested not in (2, 4, 8)):
         reasons.append("B3 requires 10x and a 2, 4 or 8 executor case")
     if not config["spark"]["fixed_executors"]:
         reasons.append("Fixed executor allocation is disabled")
@@ -63,7 +63,8 @@ def assess(benchmark, config, data_kind, records, stages, stage_exit=None, *, co
     reasons = []
     successful = [row for row in records if row["status"] == "SUCCEEDED"]
     identities = {(row["stage"], row["matcher"]) for row in successful}
-    missing = sorted(set(expected) - {row["stage"] for row in successful})
+    required = {(stage, "lsh" if stage == "match" else None) for stage in expected}
+    missing = sorted(stage for stage, _ in required - identities)
     if missing or set(stages) != set(expected):
         reasons.append("Incomplete stage coverage")
     if stage_exit is not None or len(successful) != len(records):
@@ -72,12 +73,12 @@ def assess(benchmark, config, data_kind, records, stages, stage_exit=None, *, co
         reasons.append("Multiple successful attempts for the same stage and matcher")
     if config["environment"] != "dataproc":
         reasons.append("Local or non-Dataproc measurement")
-    if data_kind != ("real" if factor == 1 else "synthetic"):
-        reasons.append("Input kind does not match the full benchmark case")
+    supported_kinds = {"real", "real-sample"} if factor == 1 else {"synthetic"}
+    if data_kind not in supported_kinds:
+        reasons.append("Input kind does not match the benchmark scale")
     if benchmark == "B2" and factor == 1 and config["scale"].get("source_warehouse"):
         reasons.append("B2 at 1x requires the original PostgreSQL ingestion profile")
-    if benchmark == "B3":
-        reasons.extend(executor_limitations(config, successful, collect_only))
+    reasons.extend(executor_limitations(benchmark, config, successful, collect_only))
     return {
         "comparison_eligible": not reasons,
         "limitations": reasons,
@@ -87,6 +88,7 @@ def assess(benchmark, config, data_kind, records, stages, stage_exit=None, *, co
         "requested_executors": requested,
         "executor_measurement": None if collect_only else EXECUTOR_MEASUREMENT,
         "fixed_executors": config["spark"]["fixed_executors"],
+        "spark_settings": config["spark"].get("conf", {}),
         "scale_factor": factor,
         "configured_input_snapshots": config["inputs"]["snapshots"],
         "configured_model_name": config["features"]["model_name"],
@@ -104,6 +106,7 @@ def collect(config, run_id):
                 "master": "yarn",
                 "num_executors": 1,
                 "fixed_executors": True,
+                "conf": {**config["spark"].get("conf", {}), "spark.submit.deployMode": "client"},
             },
         }
     spark = create_spark(collector, "PrismaLake benchmark manifest export")
@@ -121,6 +124,17 @@ def fingerprint_inputs(parser, paths):
         with path.open("rb") as stream:
             input_artifacts[str(path)] = hashlib.file_digest(stream, "sha256").hexdigest()
     return input_artifacts
+
+
+def measured_stages(parser, args, config):
+    derived = config["scale"].get("source_warehouse")
+    if args.iceberg_only:
+        if not derived:
+            parser.error("--iceberg-only requires a derived scale profile")
+        return ("features", "match")
+    if args.stage:
+        return (args.stage,)
+    return STAGES[1:] if derived else STAGES
 
 
 def main():
@@ -143,17 +157,18 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--stage", choices=STAGES, help="Measure only one stage; always partial")
     selection.add_argument("--collect-only", action="store_true", help="Export an existing run ID")
+    selection.add_argument(
+        "--iceberg-only",
+        action="store_true",
+        help="Run features and LSH on a derived scale without publication",
+    )
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Result file already exists")
     validate_run_id(args.run_id)
     input_artifacts = fingerprint_inputs(parser, args.input_artifact)
     config = load_config(args.config, lake_only=True)
-    stages = (
-        [args.stage]
-        if args.stage
-        else (STAGES[1:] if config["scale"].get("source_warehouse") else STAGES)
-    )
+    stages = measured_stages(parser, args, config)
     stage_exit = None
     blocker = None
     if not args.collect_only:
@@ -162,6 +177,7 @@ def main():
         except ValueError as error:
             blocker = str(error)
         else:
+            plan["stages"] = stages
             # Include the effective source/serving connection settings in the
             # redacted config fingerprint for stages that use PostgreSQL.
             if {"ingest", "publish"}.intersection(plan["stages"]):

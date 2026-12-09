@@ -22,6 +22,7 @@ FILES = [
     "scripts/dataproc_probe.py",
     "scripts/benchmark_pipeline.py",
     "scripts/benchmark_postgres.py",
+    "scripts/benchmark_recall.py",
     "scripts/benchmark_results.py",
     "scripts/generate_scale.py",
     "scripts/load_djinni.py",

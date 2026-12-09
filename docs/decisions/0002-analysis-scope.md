@@ -66,7 +66,7 @@ with Ashley's approval, following the dependency rules in AGENTS.md.
 ## References
 
 - [PLAN](../PLAN.txt), Data Humanism analysis;
-  [analysis instructions](../../analysis/AGENTS.md);
+  [analysis instructions](../../analysis/README.md);
   [run lifecycle](../run-lifecycle.md) §5.5
 - [ADR 1: Publication](0001-publication.md)
 - Michael Nygard,
