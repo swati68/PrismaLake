@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "benchmark": "B3",
+  "status": "measured",
+  "recorded_at": "2026-12-09T17:33:47.296183+00:00",
+  "environment": "dataproc",
+  "dataset": "Djinni seed-42 200/200 base, 10x",
+  "data_kind": "synthetic",
+  "code_sha256": "43aba277e2ebb98ebe38b195f4ca0492d8e3c9b853a9045a81a6bbc931c572f9",
+  "config_sha256": "03ca6361167c9272b2bd9c36a11fc6064b48b1b80439052ec5fb8a4feabd2590",
+  "run_id": "final-seed42-10x-e8",
+  "input_artifacts_sha256": {
+    "report.json": "33b6a6915fb7867ec2eb694417fc29743e4de4cc867e11b88be0e8bc8226aab4"
+  },
+  "comparison_eligible": true,
+  "limitations": [],
+  "expected_stages": [
+    "features",
+    "match",
+    "publish"
+  ],
+  "missing_stages": [],
+  "stage_exit_code": null,
+  "requested_executors": 8,
+  "executor_measurement": "peak_registered_workers",
+  "fixed_executors": true,
+  "spark_settings": {
+    "spark.executor.cores": 1,
+    "spark.task.cpus": 1,
+    "spark.executor.memory": "6g",
+    "spark.executor.memoryOverhead": "2g",
+    "spark.python.worker.reuse": true,
+    "spark.sql.shuffle.partitions": 256,
+    "spark.hadoop.fs.permissions.umask-mode": "077",
+    "spark.sql.adaptive.enabled": false,
+    "spark.scheduler.minRegisteredResourcesRatio": 1.0
+  },
+  "scale_factor": 10,
+  "configured_input_snapshots": {
+    "lake.candidates": 4236210395095319404,
+    "lake.jobs": 5026463886925387278
+  },
+  "configured_model_name": "sentence-transformers/all-MiniLM-L6-v2",
+  "measurements": [
+    {
+      "run_id": "final-seed42-10x-e8",
+      "stage": "features",
+      "matcher": null,
+      "input_snapshot_id": 4236210395095319404,
+      "rows_in": 4000,
+      "rows_out": 4000,
+      "num_executors": 8,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796836805468687,
+      "finished_at_utc_micros": 1796836953420281,
+      "duration_ms": 147951.594
+    },
+    {
+      "run_id": "final-seed42-10x-e8",
+      "stage": "match",
+      "matcher": "lsh",
+      "input_snapshot_id": 6440251364667343584,
+      "rows_in": 1272300,
+      "rows_out": 99200,
+      "num_executors": 8,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796837127894017,
+      "finished_at_utc_micros": 1796837229238868,
+      "duration_ms": 101344.851
+    },
+    {
+      "run_id": "final-seed42-10x-e8",
+      "stage": "publish",
+      "matcher": null,
+      "input_snapshot_id": 6360667457248246459,
+      "rows_in": 99200,
+      "rows_out": 99200,
+      "num_executors": 8,
+      "status": "SUCCEEDED",
+      "started_at_utc_micros": 1796837392397635,
+      "finished_at_utc_micros": 1796837458831439,
+      "duration_ms": 66433.804
+    }
+  ]
+}

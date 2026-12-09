@@ -8,6 +8,7 @@ import json
 
 from common.config import ROOT
 from common.contracts import schema
+from common.digest import compute_run_digest_from_rows
 
 STAMP = "2026-11-18T00:00:00Z"
 RUN_ID = "fixture-v1"
@@ -17,16 +18,6 @@ CATEGORIES = ("data", "backend", "frontend", "qa", "platform")
 
 def encode(rows):
     return "".join(json.dumps(row, separators=(",", ":"), allow_nan=False) + "\n" for row in rows)
-
-
-def payload_digest(rows) -> str:
-    canonical = json.dumps(
-        sorted(rows, key=lambda r: (r["job_id"], r["rank"], r["candidate_id"])),
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
-    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def fixture_data() -> dict[str, list[dict]]:
@@ -125,7 +116,7 @@ def fixture_data() -> dict[str, list[dict]]:
                 "published_at": STAMP,
                 "input_snapshot_id": None,
                 "row_count": len(serving),
-                "content_sha256": payload_digest(serving),
+                "content_sha256": compute_run_digest_from_rows(serving),
             }
         ],
         "lake.run_manifest": [

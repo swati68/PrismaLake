@@ -60,7 +60,7 @@
     "prismalake.published_runs": {
       "file": "prismalake_published_runs.jsonl",
       "rows": 1,
-      "sha256": "e0d7ec822340d812aaf1dee0babe6895af36d55c6d321990822544f307fdd91e",
+      "sha256": "e7215fb6f8f368b2faea883fa9d74c2342304adef49159a51c3491ab09233daa",
       "seed_by_default": true
     },
     "lake.run_manifest": {

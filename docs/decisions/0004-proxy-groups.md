@@ -171,7 +171,7 @@ assignment a comparison per row, with no percentile job at scale.
 ## References
 
 - [PLAN](../PLAN.txt) §10, Data Humanism analysis;
-  [analysis instructions](../../analysis/AGENTS.md)
+  [analysis instructions](../../analysis/README.md)
 - [ADR 2: Analysis entry point and order of work](0002-analysis-scope.md)
 - [How analysis works](../how-analysis-works.md)
 - [Contract assumptions](../../contracts/ASSUMPTIONS.md), Member 2's open

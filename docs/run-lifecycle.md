@@ -185,7 +185,7 @@ analysis after the selected matcher attempts finish. Rationale:
 - Exact matching runs on a sample: the full ~3×10¹⁰ pairs are infeasible, and
   exact is the evaluation baseline, not a production cross join. *[PLAN]* for
   exact as a baseline; avoiding a full production all-pairs cross join comes
-  from the [match module instructions](../stages/match/AGENTS.md); the sample
+  from the [match module instructions](../stages/match/README.md); the sample
   definition is *[Open (Member 2)]*.
 
 Rule: each matcher task writes only its own `(run_id, matcher)` slice of

@@ -20,9 +20,7 @@ a change needs agreement from every affected owner and lands with its generated
 SQL, fixtures, tests and consumers in one change, as the PLAN requires.
 
 The freeze does not settle owner-reserved algorithms (extraction, scoring,
-uncertainty, publication internals) or behavior rules that the foundation audit
-lists as under review, such as ranking ties; see
-[the critical issues report](../docs/audits/2026-11-24-critical-issues.md).
+uncertainty, publication internals) or behavior rules reserved for their owners, such as ranking ties.
 Those are decided by their owners and only become a contract change if they
 alter a schema.
 

@@ -36,7 +36,11 @@ def test_latest_view_latency_records_hits_separately_from_misses(config, loaded_
     with connect(config, "serving") as connection:
         result = b5(connection, config, 2, [job, "absent-job"], 2, 1)
     assert result["published_run_id"] == "fixture-v1"
+    assert result["published_row_count"] == len(loaded_fixtures["prismalake.matches"])
     assert result["queries_with_rows"] == 2
+    assert result["p99_hit_ms"] >= result["median_hit_ms"]
+    assert result["representative_plan"]["nodes"]
+    assert job not in str(result["representative_plan"])
     assert len(result["measurements"]) == 4
     assert [row["result_rows"] > 0 for row in result["measurements"]] == [True, True, False, False]
     assert all(row["client_ms"] >= 0 for row in result["measurements"])
